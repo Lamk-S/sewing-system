@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/test-utils'
@@ -14,19 +15,25 @@ vi.mock('../../../shared/auth/AuthProvider', async (importOriginal) => ({
 }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
+const getLocalDateString = (d: Date) =>
+  d.toLocaleDateString('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+const HOY = getLocalDateString(new Date())
+
 describe('RegistroTrabajador', () => {
   beforeEach(async () => {
     await db.turnos.clear()
     await db.registros_produccion.clear()
     await db.prendas.clear()
     await db.operaciones.clear()
+    vi.clearAllMocks()
 
     vi.mocked(AuthProvider.useAuth).mockReturnValue({
       session: { user: { id: 'worker-123' } } as unknown as Session,
       isAdmin: false,
       isAuthLoading: false,
       signOut: vi.fn(),
-    })
+    } as any)
   })
 
   it('✓ validaciones de producción: bloquea registro si no hay turno activo', async () => {
@@ -41,18 +48,22 @@ describe('RegistroTrabajador', () => {
   })
 
   it('✓ validaciones de producción: rechaza cantidades inválidas', async () => {
-    // Furza un turno activo en IndexedDB
+    // Fuerza un turno activo en IndexedDB con fecha de HOY (evita Turno desfasado)
     await db.turnos.add({
-      local_id: 'turno-1', trabajador_id: 'worker-123', fecha: '2026-08-26',
-      hora_inicio: new Date().toISOString(), estado: 'abierto', sync_status: 'synced'
-    })
+      local_id: 'turno-1', 
+      trabajador_id: 'worker-123', 
+      fecha: HOY,
+      hora_inicio: new Date().toISOString(), 
+      estado: 'abierto', 
+      sync_status: 'synced'
+    } as any)
 
     renderWithProviders(<RegistroTrabajador />)
     
     const inputCantidad = await screen.findByPlaceholderText('0')
     const form = inputCantidad.closest('form')
     
-    // Simula escribir letras/negativos
+    // Simula escribir negativos
     fireEvent.change(inputCantidad, { target: { value: '-5' } })
     fireEvent.submit(form!)
 
@@ -62,15 +73,15 @@ describe('RegistroTrabajador', () => {
   })
 
   it('✓ creación de registros locales y comportamiento del formulario', async () => {
-    // Seed mínimo
+    // Seed mínimo con fecha dinámica
     await db.turnos.add({
       local_id: 'turno-1',
       trabajador_id: 'worker-123',
-      fecha: '2026-08-26',
+      fecha: HOY,
       hora_inicio: new Date().toISOString(),
       estado: 'abierto',
       sync_status: 'synced'
-    })
+    } as any)
     
     await db.prendas.add({ 
       id: 1, 
@@ -78,7 +89,7 @@ describe('RegistroTrabajador', () => {
       nombre: 'Polo', 
       activo: true, 
       creado_en: new Date().toISOString()
-    })
+    } as any)
     
     await db.operaciones.add({ 
       id: 1, 
@@ -88,7 +99,7 @@ describe('RegistroTrabajador', () => {
       activo: true, 
       tiempo_estimado_minutos: 1,
       creado_en: new Date().toISOString()
-    })
+    } as any)
 
     renderWithProviders(<RegistroTrabajador />)
 
@@ -99,7 +110,7 @@ describe('RegistroTrabajador', () => {
     const opSelect = await screen.findByLabelText(/2. Operación realizada/i)
     fireEvent.change(opSelect, { target: { value: '1' } })
 
-    const inputCantidad = screen.getByPlaceholderText('0')
+    const inputCantidad = screen.getByPlaceholderText('0') as HTMLInputElement
     fireEvent.change(inputCantidad, { target: { value: '100' } })
 
     const form = inputCantidad.closest('form')
@@ -107,14 +118,18 @@ describe('RegistroTrabajador', () => {
 
     // Validar estado de éxito y limpieza
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('guardado localmente'), expect.any(Object))
-      expect(inputCantidad).toHaveValue(null) // Formulario se reseteó
+      expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('guardado localmente'))
     })
 
-    // Validar que realmente se escribió en IndexedDB (Transición de estado inicial)
+    await waitFor(() => {
+      // Input number vacío es null para testing-library
+      expect(inputCantidad).toHaveValue(null)
+    })
+
+    // Validar que realmente se escribió en IndexedDB
     const registrosLocales = await db.registros_produccion.toArray()
     expect(registrosLocales).toHaveLength(1)
     expect(registrosLocales[0].cantidad).toBe(100)
-    expect(registrosLocales[0].sync_status).toBe('pending') // Nace como pendiente (offline)
+    expect(registrosLocales[0].sync_status).toBe('pending')
   })
 })

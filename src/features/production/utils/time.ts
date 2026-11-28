@@ -1,9 +1,9 @@
-export function calcularDuracionTurno(horaInicioIso: string, horaFinIso: string): number {
-  const inicio = new Date(horaInicioIso).getTime();
-  const fin = new Date(horaFinIso).getTime();
-  
-  if (isNaN(inicio) || isNaN(fin)) return 0;
-  
-  const diffMs = fin - inicio;
-  return Math.max(0, diffMs / 3600000);
+export const getLocalDateString = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+export const calcularDuracionTurno = (inicio: string, fin: string): number => {
+  const start = new Date(inicio).getTime()
+  const end = new Date(fin).getTime()
+  const diffMs = end - start
+  if (diffMs <= 0) return 0
+  return diffMs / (1000 * 60 * 60)
 }
