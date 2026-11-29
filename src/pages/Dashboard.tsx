@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../shared/lib/db'
 import { Clock, DollarSign, Calendar, TrendingUp, type LucideIcon } from 'lucide-react'
 import { calcularPagoTotal, calcularEficiencia, obtenerInicioSemana } from '../features/production/utils/metrics'
+import { getLocalDateString } from '../features/production/utils/date'
 
 interface MetricCardProps { title: string; icon: LucideIcon; value: string | number; subtitle?: string; highlight?: boolean }
 const MetricCard = ({ title, icon: Icon, value, subtitle, highlight = false }: MetricCardProps) => (
@@ -11,8 +12,6 @@ const MetricCard = ({ title, icon: Icon, value, subtitle, highlight = false }: M
     <div className="mt-auto"><p className={`text-3xl font-black ${highlight ? 'text-primary' : 'text-slate-900'}`}>{value}</p>{subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}</div>
   </div>
 )
-const getLocalDateString = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
-
 export default function Dashboard() {
   const { session } = useAuth()
   const metricas = useLiveQuery(async () => {
@@ -30,11 +29,10 @@ export default function Dashboard() {
     const tarifaHoraria = calcularEficiencia(ganadoHoy, horasHoy)
     return { ganadoHoy, piezasHoy, ganadoSemana, horasHoy, tarifaHoraria }
   }, [session?.user?.id])
-
-  if (!metricas) return <div className="flex justify-center py-20 text-slate-500"><p className="text-sm">Calculando metricas...</p></div>
+  if (!metricas) return <div className="flex justify-center py-20 text-slate-500"><p className="text-sm">Calculando métricas...</p></div>
   return (
     <div className="container mx-auto max-w-6xl p-4 md:p-6">
-      <div className="mb-6 border-b pb-5"><h1 className="text-2xl font-bold">Mi Rendimiento</h1><p className="text-slate-500 text-sm mt-1">Basado en precio historico congelado (precio_aplicado).</p></div>
+      <div className="mb-6 border-b pb-5"><h1 className="text-2xl font-bold">Mi Rendimiento</h1><p className="text-slate-500 text-sm mt-1">Basado en precio histórico congelado (precio_aplicado).</p></div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Ganancia Hoy" icon={DollarSign} value={`$${metricas.ganadoHoy.toFixed(2)}`} subtitle={`${metricas.piezasHoy} piezas`} highlight />
         <MetricCard title="Tarifa Horaria" icon={Clock} value={`$${metricas.tarifaHoraria.toFixed(2)} / hr`} subtitle={`${metricas.horasHoy.toFixed(1)} hrs`} />
