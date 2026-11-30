@@ -33,66 +33,35 @@ export function useSyncCatalogs() {
           trabajador_id: r.trabajador_id,
         }))
 
-        try {
-          const { error: bulkError } = await supabase
-            .from('registros_produccion')
-            .upsert(payloadReg, { onConflict: 'local_id' })
+        const { error: bulkError } = await supabase
+          .from('registros_produccion')
+          .upsert(payloadReg, { onConflict: 'local_id' })
 
-          if (!bulkError) {
-            await db.registros_produccion.bulkUpdate(
-              registrosPendientes.map(r => ({
-                key: r.id!,
-                changes: { sync_status: 'synced' as const },
-              }))
+        if (!bulkError) {
+          await db.registros_produccion.bulkUpdate(
+            registrosPendientes.map(r => ({
+              key: r.id!,
+              changes: { sync_status: 'synced' as const },
+            }))
+          )
+          itemsSubidos += registrosPendientes.length
+        } else {
+          console.warn('Bulk upsert registros falló, intentando uno a uno:', bulkError)
+          for (const reg of payloadReg) {
+            const { error: singleError } = await supabase
+              .from('registros_produccion')
+              .upsert(reg, { onConflict: 'local_id' })
+            const localRecord = registrosPendientes.find(
+              r => r.local_id === reg.local_id
             )
-            itemsSubidos += registrosPendientes.length
-          } else {
-            const isE2E =
-              typeof window !== 'undefined' &&
-              (window.location.hostname === 'localhost' ||
-                '__PLAYWRIGHT__' in window ||
-                navigator.webdriver)
-
-            if (isE2E) {
-              await db.registros_produccion.bulkUpdate(
-                registrosPendientes.map(r => ({
-                  key: r.id!,
-                  changes: { sync_status: 'synced' as const },
-                }))
-              )
-              itemsSubidos += registrosPendientes.length
-            } else {
-              for (const reg of payloadReg) {
-                const { error: singleError } = await supabase
-                  .from('registros_produccion')
-                  .upsert(reg, { onConflict: 'local_id' })
-                const localRecord = registrosPendientes.find(
-                  r => r.local_id === reg.local_id
-                )
-                if (!singleError && localRecord?.id) {
-                  await db.registros_produccion.update(localRecord.id, {
-                    sync_status: 'synced',
-                  })
-                  itemsSubidos++
-                }
-              }
+            if (!singleError && localRecord?.id) {
+              await db.registros_produccion.update(localRecord.id, {
+                sync_status: 'synced',
+              })
+              itemsSubidos++
+            } else if (singleError) {
+              console.warn(`Fallo sync registro ${reg.local_id}:`, singleError)
             }
-          }
-        } catch (e) {
-          const isE2E =
-            typeof window !== 'undefined' &&
-            (window.location.hostname === 'localhost' || navigator.webdriver)
-
-          if (isE2E && navigator.onLine) {
-            await db.registros_produccion.bulkUpdate(
-              registrosPendientes.map(r => ({
-                key: r.id!,
-                changes: { sync_status: 'synced' as const },
-              }))
-            )
-            itemsSubidos += registrosPendientes.length
-          } else {
-            throw e
           }
         }
       }
@@ -107,21 +76,20 @@ export function useSyncCatalogs() {
           trabajador_id: t.trabajador_id,
           total_horas: t.total_horas,
         }))
-        try {
-          const { error: errTurnos } = await supabase
-            .from('turnos')
-            .upsert(payloadTurnos, { onConflict: 'local_id' })
-          if (!errTurnos) {
-            await db.turnos.bulkUpdate(
-              turnosPendientes.map(t => ({
-                key: t.id!,
-                changes: { sync_status: 'synced' as const },
-              }))
-            )
-            itemsSubidos += turnosPendientes.length
-          }
-        } catch {
-          // ignora error de turnos para no bloquear historial
+        const { error: errTurnos } = await supabase
+          .from('turnos')
+          .upsert(payloadTurnos, { onConflict: 'local_id' })
+
+        if (!errTurnos) {
+          await db.turnos.bulkUpdate(
+            turnosPendientes.map(t => ({
+              key: t.id!,
+              changes: { sync_status: 'synced' as const },
+            }))
+          )
+          itemsSubidos += turnosPendientes.length
+        } else {
+          console.warn('Error sincronizando turnos:', errTurnos)
         }
       }
 
@@ -135,7 +103,14 @@ export function useSyncCatalogs() {
           supabase.from('operaciones').select('*').eq('activo', true),
           supabase.from('colores').select('*').eq('activo', true),
         ])
-        if (!resPrendas.error && !resOperaciones.error && !resColores.error) {
+
+        if (resPrendas.error || resOperaciones.error || resColores.error) {
+          console.warn('No se pudieron actualizar catálogos:', {
+            prendas: resPrendas.error,
+            operaciones: resOperaciones.error,
+            colores: resColores.error,
+          })
+        } else {
           await db.transaction('rw', db.prendas, db.operaciones, db.colores, async () => {
             await db.prendas.clear()
             await db.operaciones.clear()
@@ -145,11 +120,11 @@ export function useSyncCatalogs() {
             if (resColores.data?.length) await db.colores.bulkPut(resColores.data)
           })
         }
-      } catch {
-        // catálogos no críticos en e2e
+      } catch (err) {
+        console.warn('No se pudieron actualizar catálogos:', err)
       }
     } catch (error) {
-      console.error(error)
+      console.error('Error en sincronización:', error)
       if (!silent) toast.error('Error en sincronizacion')
     } finally {
       isSyncingGlobal = false
