@@ -4,7 +4,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Paleta LamkSew - Tokens semánticos */
+/* Paleta LamkSew */
 :root {
   --background: #F8FAFC;
   --foreground: #0F172A;
@@ -19,7 +19,6 @@
   --ring: #1E3A5F;
   --radius: 0.5rem;
 
-  /* Estados semánticos AA */
   --card: #FFFFFF;
   --card-foreground: #0F172A;
   --popover: #FFFFFF;
@@ -61,7 +60,7 @@
   --color-offline: var(--offline);
 
   --font-sans: "Geist Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
 html {
@@ -86,16 +85,13 @@ pre {
   font-family: var(--font-mono);
 }
 
-/* Selección */
 ::selection {
   @apply bg-primary/20 text-primary;
 }
 
-/* Base accesibilidad - FIX selector roto: * correcto */
+/* Base accesibilidad */
 @layer base {
-  * {
-    @apply border-border;
-  }
+  * { @apply border-border; }
   
   *:focus-visible {
     @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
