@@ -16,7 +16,6 @@ function Badge({
   ...props
 }: BadgeProps) {
   const Comp = asChild ? Slot.Root : "span"
-
   return (
     <Comp
       data-slot="badge"

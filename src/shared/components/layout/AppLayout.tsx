@@ -48,7 +48,7 @@ export default function AppLayout() {
         { path: '/turnos', label: 'Monitor Turnos', icon: Clock },
       ]
     : [
-        { path: '/produccion', label: 'Produccion', icon: Home },
+        { path: '/produccion', label: 'Producción', icon: Home },
         { path: '/turnos', label: 'Mis Turnos', icon: Clock },
         { path: '/historial', label: 'Mi Historial', icon: History },
         { path: '/dashboard', label: 'Mi Rendimiento', icon: BarChart3 },
@@ -107,23 +107,24 @@ export default function AppLayout() {
                 {isSyncing && (
                   <Badge
                     variant="offline"
-                    className="hidden sm:flex items-center gap-1.5"
+                    className="flex items-center gap-1.5 text-[11px] sm:text-xs px-2.5 py-1"
                     title="Sincronizando con el servidor"
                     aria-live="polite"
                   >
                     <RefreshCw size={12} className="animate-spin" aria-hidden="true" />
-                    Sincronizando
+                    <span className="hidden xs:inline">Sincronizando</span>
+                    <span className="xs:hidden">Sync</span>
                   </Badge>
                 )}
                 {!isSyncing && (pendingCount ?? 0) > 0 && (
                   <Badge
                     variant="warning"
-                    className="hidden sm:flex items-center gap-1.5"
+                    className="flex items-center gap-1.5 text-[11px] sm:text-xs px-2.5 py-1"
                     title="Pendientes por sincronizar"
                     aria-live="polite"
                   >
                     <CloudUpload size={12} aria-hidden="true" />
-                    {pendingCount} pendiente{(pendingCount ?? 0) > 1 ? 's' : ''}
+                    {pendingCount} pend.
                   </Badge>
                 )}
               </>
