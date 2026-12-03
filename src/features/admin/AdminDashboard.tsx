@@ -1,402 +1,279 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../shared/lib/supabase'
-
 import PrendasList from './PrendasAdmin/PrendasList'
 import ColoresList from './ColoresAdmin/ColoresList'
 import OperacionesList from './OperacionesAdmin/OperacionesList'
 import HistorialGlobal from './HistorialGlobal'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../shared/components/ui/tabs'
-import { Users, LayoutDashboard, Calendar as CalendarIcon, FileSpreadsheet, FileText, AlertCircle, History, Shirt, Scissors, Palette, Loader2 } from 'lucide-react'
-import { exportToExcel, exportToPDF } from '../../shared/lib/exportUtils'
+import { Users, LayoutDashboard, Calendar as CalIcon, FileSpreadsheet, FileText, AlertCircle, History, Shirt, Scissors, Palette, Loader2, DollarSign, Package, Clock, TrendingUp, AlertTriangle, Filter, X, ShieldCheck } from 'lucide-react'
+import { exportToPDF } from '../../shared/lib/exportUtils'
+import { exportLiquidacionExcel, type DetalleProduccionRow, type ResumenLiquidacionRow } from './utils/exportLiquidacionExcel'
 import { toast } from 'sonner'
-import type { Database } from '../../types/supabase'
+import { Badge } from '../../shared/components/ui/badge'
 
-type RawRanking = Database['public']['Views']['v_ranking_trabajadores']['Row']
-type RawEficiencia = Database['public']['Views']['v_eficiencia_trabajadores']['Row']
+type PerfilTrabajador = { id: string; nombres: string; apellidos: string; rol: string }
+type TurnoConPerfil = { id: number; trabajador_id: string; fecha: string | null; hora_inicio: string; hora_fin: string | null; total_horas: number | null; estado: string | null; es_anomalo: boolean | null; perfiles: { nombres: string; apellidos: string } | null }
+type RegistroConRelaciones = { id: number; cantidad: number | null; precio_aplicado: number | null; fecha_trabajo: string | null; created_at: string | null; talla: string | null; lote: string | null; trabajador_id: string | null; perfiles: { nombres: string; apellidos: string } | null; operaciones: { nombre: string; prendas: { codigo: string; nombre: string } | null } | null; colores: { nombre: string } | null }
 
-type TrabajadorMetrics = {
-  id: string
-  nombres: string
-  apellidos: string
-  total_piezas: number
-  total_ganado: number
-  total_horas: number
-  eficiencia: number
-  fecha?: string
+const getLocalFormattedDate = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+const formatDisplayDate = (isoDate: string) => {
+  if (!isoDate) return ''
+  try {
+    const d = new Date(isoDate + 'T12:00:00')
+    return d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })
+  } catch { return isoDate }
 }
+const obtenerInicioSemana = (d: Date) => { const day = d.getDay(); const diff = d.getDate() - day + (day===0?-6:1); const nd = new Date(d.getTime()); nd.setDate(diff); nd.setHours(0,0,0,0); return nd }
 
-const MetricCard = ({ title, value, borderClass = 'border-slate-200' }: { title: string; value: string | number; borderClass?: string }) => (
-  <div className={`p-5 bg-white shadow-sm rounded-xl border ${borderClass} flex flex-col justify-center h-full`}>
-    <p className="text-sm font-medium text-slate-500 mb-1">{title}</p>
-    <p className="text-3xl font-bold text-slate-900 tracking-tight">{value}</p>
+const MetricCard = ({ title, value, subtitle, icon: Icon, highlight }: { title: string; value: string|number; subtitle?: string; icon: React.ElementType; highlight?: boolean }) => (
+  <div className={`p-5 bg-white shadow-sm rounded-xl border ${highlight ? 'border-primary/20 ring-1 ring-primary/10' : 'border-slate-200'} h-full flex flex-col justify-between`}>
+    <div className="flex items-center gap-3 mb-3">
+      <div className={`p-2.5 rounded-xl ${highlight ? 'bg-[#1E3A5F] text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`}>
+        <Icon size={18} />
+      </div>
+      <p className="text-[13px] font-semibold text-slate-600 tracking-wide">{title}</p>
+    </div>
+    <div>
+      <p className={`text-[28px] font-bold tracking-tight font-mono leading-none ${highlight ? 'text-[#1E3A5F]' : 'text-slate-900'}`}>{value}</p>
+      {subtitle && <p className="text-[11px] text-slate-500 mt-2 font-medium">{subtitle}</p>}
+    </div>
   </div>
 )
 
-const getLocalFormattedDate = (date: Date) => {
-  return date.toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
-}
-
 export default function AdminDashboard() {
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
-  const [isExporting, setIsExporting] = useState(false)
-
+  const [fromDate, setFromDate] = useState(''); const [toDate, setToDate] = useState(''); const [selectedTrabajador, setSelectedTrabajador] = useState('todos'); const [isExporting, setIsExporting] = useState(false)
   const { data, isLoading, isError, isFetching } = useQuery({
-    queryKey: ['dashboard-metrics', fromDate, toDate],
+    queryKey: ['admin-dashboard-full', fromDate, toDate, selectedTrabajador],
     queryFn: async () => {
-      let qRanking = supabase.from('v_ranking_trabajadores').select('*')
-      let qEficiencia = supabase.from('v_eficiencia_trabajadores').select('*')
-
-      if (fromDate) {
-        qRanking = qRanking.gte('fecha', fromDate)
-        qEficiencia = qEficiencia.gte('fecha', fromDate)
-      }
-      if (toDate) {
-        qRanking = qRanking.lte('fecha', toDate)
-        qEficiencia = qEficiencia.lte('fecha', toDate)
-      }
-
-      const [r1, r2] = await Promise.all([qRanking, qEficiencia])
-      
-      if (r1.error) throw r1.error
-      if (r2.error) throw r2.error
-
-      const rawRanking = (r1.data as RawRanking[]) || []
-      const rawEficiencia = (r2.data as RawEficiencia[]) || []
-
-      const mapRanking = rawRanking.reduce((acc, curr) => {
-        const id = curr.id || 'desconocido'
-        if (!acc[id]) {
-          acc[id] = { 
-            id, 
-            nombres: curr.nombres || '', 
-            apellidos: curr.apellidos || '', 
-            total_piezas: 0, 
-            total_ganado: 0, 
-            total_horas: 0, 
-            eficiencia: 0 
-          }
-        }
-        acc[id].total_piezas += (Number(curr.total_piezas) || 0)
-        acc[id].total_ganado += (Number(curr.total_ganado) || 0)
-        return acc
-      }, {} as Record<string, TrabajadorMetrics>)
-
-      const mapEficiencia = rawEficiencia.reduce((acc, curr) => {
-        const id = curr.id || 'desconocido'
-        if (!acc[id]) {
-          acc[id] = { 
-            id, 
-            nombres: curr.nombres || '', 
-            apellidos: curr.apellidos || '', 
-            total_piezas: 0, 
-            total_horas: 0, 
-            total_ganado: 0, 
-            eficiencia: 0 
-          }
-        }
-        acc[id].total_horas += (Number(curr.total_horas) || 0)
-        acc[id].total_ganado += (Number(curr.total_ganado) || 0)
-        return acc
-      }, {} as Record<string, TrabajadorMetrics>)
-
-      const ranking: TrabajadorMetrics[] = Object.values(mapRanking)
-        .sort((a, b) => b.total_ganado - a.total_ganado)
-        
-      const eficiencia: TrabajadorMetrics[] = Object.values(mapEficiencia)
-        .map((e) => ({
-          ...e,
-          eficiencia: e.total_horas > 0 ? (e.total_ganado / e.total_horas) : 0
-        }))
-        .sort((a, b) => b.eficiencia - a.eficiencia)
-
-      return { ranking, eficiencia }
+      const { data: perfilesData, error: pe } = await supabase.from('perfiles').select('id,nombres,apellidos,rol').eq('rol','trabajador').order('nombres'); if (pe) throw pe
+      let qTurnos = supabase.from('turnos').select('*, perfiles(nombres,apellidos)'); let qRegistros = supabase.from('registros_produccion').select('id,cantidad,precio_aplicado,fecha_trabajo,created_at,talla,lote,trabajador_id,perfiles(nombres,apellidos),operaciones(nombre,prendas(codigo,nombre)),colores(nombre)').order('created_at',{ascending:false}).limit(500)
+      if (fromDate) { qTurnos = qTurnos.gte('fecha', fromDate); qRegistros = qRegistros.gte('fecha_trabajo', fromDate) }
+      if (toDate) { qTurnos = qTurnos.lte('fecha', toDate); qRegistros = qRegistros.lte('fecha_trabajo', toDate) }
+      if (selectedTrabajador!=='todos') { qTurnos = qTurnos.eq('trabajador_id', selectedTrabajador); qRegistros = qRegistros.eq('trabajador_id', selectedTrabajador) }
+      const [rTurnos, rRegistros] = await Promise.all([qTurnos, qRegistros]); if (rTurnos.error) throw rTurnos.error; if (rRegistros.error) throw rRegistros.error
+      return { perfiles: (perfilesData as PerfilTrabajador[])||[], turnos: (rTurnos.data as TurnoConPerfil[])||[], registros: (rRegistros.data as RegistroConRelaciones[])||[] }
     }
   })
-
-  const rankingData = data?.ranking || []
-  const eficienciaData = data?.eficiencia || []
-
-  // Métricas Globales
-  const totalTrabajadoresPeriodo = rankingData.length
-  const totalPiezasPeriodo = rankingData.reduce((acc, curr) => acc + curr.total_piezas, 0)
-  const totalGanadoPeriodo = rankingData.reduce((acc, curr) => acc + curr.total_ganado, 0)
-
-  const setHoy = () => {
-    const today = getLocalFormattedDate(new Date())
-    setFromDate(today)
-    setToDate(today)
-  }
-
-  const setSemana = () => {
-    const now = new Date()
-    const dayOfWeek = now.getDay() === 0 ? 7 : now.getDay() 
-    const first = new Date(now)
-    first.setDate(now.getDate() - dayOfWeek + 1)
-    const last = new Date(first)
-    last.setDate(first.getDate() + 6)
-    
-    setFromDate(getLocalFormattedDate(first))
-    setToDate(getLocalFormattedDate(last))
-  }
-
-  const setMes = () => {
-    const now = new Date()
-    const first = new Date(now.getFullYear(), now.getMonth(), 1)
-    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    
-    setFromDate(getLocalFormattedDate(first))
-    setToDate(getLocalFormattedDate(last))
-  }
-
-  const handleExportExcel = async () => {
-    setIsExporting(true)
-    try {
-      const filename = `Ranking_Produccion_${getLocalFormattedDate(new Date())}`
-      await exportToExcel(rankingData, filename)
-      toast.success("Excel generado correctamente")
-    } catch (error) {
-      console.error(error)
-      toast.error("Error al generar el archivo Excel")
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  const handleExportPDF = async () => {
-    setIsExporting(true)
-    try {
-      const filename = `Ranking_Produccion_${getLocalFormattedDate(new Date())}`
-      await exportToPDF(
-        rankingData, 
-        [
-          { header: 'Nombres', dataKey: 'nombres' },
-          { header: 'Apellidos', dataKey: 'apellidos' },
-          { header: 'Piezas', dataKey: 'total_piezas' },
-          { header: 'Total Ganado', dataKey: 'total_ganado', format: 'currency' }
-        ],
-        filename,
-        `Reporte de Producción (Destajo)`
-      )
-      toast.success("PDF generado correctamente")
-    } catch (error) {
-      console.error(error)
-      toast.error("Error al generar el archivo PDF")
-    } finally {
-      setIsExporting(false)
-    }
-  }
+  const todayStr = useMemo(()=>getLocalFormattedDate(new Date()),[])
+  const { resumenData, rankingData, eficienciaData, totalPiezas, totalGanado, totalHoras, eficienciaProm, turnosAbiertosAntiguos, turnosAnomalos, registrosSinTurno, registrosPrecioCero } = useMemo(()=>{
+    if(!data) return { resumenData:[] as ResumenLiquidacionRow[], rankingData:[] as ResumenLiquidacionRow[], eficienciaData:[] as ResumenLiquidacionRow[], totalPiezas:0, totalGanado:0, totalHoras:0, eficienciaProm:0, turnosAbiertosAntiguos:[] as TurnoConPerfil[], turnosAnomalos:[] as TurnoConPerfil[], registrosSinTurno:[] as RegistroConRelaciones[], registrosPrecioCero:[] as RegistroConRelaciones[] }
+    const map = new Map<string, ResumenLiquidacionRow>(); const ensure = (id:string,n?:string|null,a?:string|null)=>{ if(!map.has(id)) map.set(id,{id,nombres:n||'Desconocido',apellidos:a||'',total_piezas:0,total_horas:0,total_ganado:0,eficiencia:0}) }
+    data.registros.forEach(r=>{ const id=r.trabajador_id||'desc'; ensure(id,r.perfiles?.nombres,r.perfiles?.apellidos); const e=map.get(id)!; e.total_piezas+=Number(r.cantidad)||0; e.total_ganado+=(Number(r.cantidad)||0)*(Number(r.precio_aplicado)||0) })
+    data.turnos.forEach(t=>{ if(t.estado==='cerrado'&&t.total_horas){ ensure(t.trabajador_id,t.perfiles?.nombres,t.perfiles?.apellidos); map.get(t.trabajador_id)!.total_horas+=Number(t.total_horas)||0 } })
+    const resumen = Array.from(map.values()).map(e=>({...e,eficiencia:e.total_horas>0?e.total_ganado/e.total_horas:0}))
+    const ranking = [...resumen].sort((a,b)=>b.total_ganado-a.total_ganado); const eficiencia = [...resumen].filter(e=>e.total_horas>0).sort((a,b)=>b.eficiencia-a.eficiencia)
+    const piezas = data.registros.reduce((acc,r)=>acc+(Number(r.cantidad)||0),0); const ganado = data.registros.reduce((acc,r)=>acc+(Number(r.cantidad)||0)*(Number(r.precio_aplicado)||0),0); const horas = data.turnos.filter(t=>t.estado==='cerrado'&&t.total_horas).reduce((acc,t)=>acc+(Number(t.total_horas)||0),0)
+    const abiertos = data.turnos.filter(t=>t.estado==='abierto'&&t.fecha!==todayStr); const anomalos = data.turnos.filter(t=>t.es_anomalo===true || (t.estado==='cerrado'&&t.total_horas!=null&&(Number(t.total_horas)>12||Number(t.total_horas)<=0)))
+    const turnosSet = new Set(data.turnos.map(t=>`${t.trabajador_id}-${t.fecha}`)); const sinTurno = data.registros.filter(r=>r.trabajador_id&&r.fecha_trabajo&&!turnosSet.has(`${r.trabajador_id}-${r.fecha_trabajo}`))
+    const precioCero = data.registros.filter(r=>(Number(r.precio_aplicado)||0)<=0)
+    return { resumenData:resumen, rankingData:ranking, eficienciaData:eficiencia, totalPiezas:piezas, totalGanado:ganado, totalHoras:horas, eficienciaProm:horas>0?ganado/horas:0, turnosAbiertosAntiguos:abiertos, turnosAnomalos:anomalos, registrosSinTurno:sinTurno, registrosPrecioCero:precioCero }
+  },[data,todayStr])
+  const detalleParaExport = useMemo((): DetalleProduccionRow[]=>{ if(!data) return []; return data.registros.map(r=>({ fecha_trabajo:r.fecha_trabajo, created_at:r.created_at, trabajador:`${r.perfiles?.nombres||''} ${r.perfiles?.apellidos||''}`.trim()||'Desconocido', codigo_prenda:r.operaciones?.prendas?.codigo||'-', nombre_prenda:r.operaciones?.prendas?.nombre||'-', operacion:r.operaciones?.nombre||'Eliminada', color:r.colores?.nombre||'-', talla:r.talla, lote:r.lote, cantidad:Number(r.cantidad)||0, precio_aplicado:Number(r.precio_aplicado)||0, subtotal:(Number(r.cantidad)||0)*(Number(r.precio_aplicado)||0) })) },[data])
+  const setHoy = ()=>{ const t=getLocalFormattedDate(new Date()); setFromDate(t); setToDate(t) }; const setSemana = ()=>{ const now=new Date(); const lun=obtenerInicioSemana(now); const dom=new Date(lun); dom.setDate(lun.getDate()+6); setFromDate(getLocalFormattedDate(lun)); setToDate(getLocalFormattedDate(dom)) }
+  const setQuincena = ()=>{ const now=new Date(); const day=now.getDate(); let f:Date,l:Date; if(day<=15){ f=new Date(now.getFullYear(),now.getMonth(),1); l=new Date(now.getFullYear(),now.getMonth(),15) } else { f=new Date(now.getFullYear(),now.getMonth(),16); l=new Date(now.getFullYear(),now.getMonth()+1,0) } setFromDate(getLocalFormattedDate(f)); setToDate(getLocalFormattedDate(l)) }
+  const setMes = ()=>{ const now=new Date(); setFromDate(getLocalFormattedDate(new Date(now.getFullYear(),now.getMonth(),1))); setToDate(getLocalFormattedDate(new Date(now.getFullYear(),now.getMonth()+1,0))) }
+  const limpiar = ()=>{ setFromDate(''); setToDate(''); setSelectedTrabajador('todos') }
+  const handleExcel = async()=>{ if(!resumenData.length&&!detalleParaExport.length){ toast.error('Sin datos para exportar'); return } setIsExporting(true); try{ await exportLiquidacionExcel({fromDate,toDate,resumen:resumenData,detalle:detalleParaExport,fileName:`Liquidacion_LamkSew_${getLocalFormattedDate(new Date())}.xlsx`}); toast.success('Excel generado correctamente') } catch(e){ console.error(e); toast.error('Error al generar Excel') } finally{ setIsExporting(false) } }
+  const handlePDF = async()=>{ if(!rankingData.length){ toast.error('Sin datos para PDF'); return } setIsExporting(true); try{ await exportToPDF(rankingData as unknown as Record<string, unknown>[],[{header:'Nombres',dataKey:'nombres'},{header:'Apellidos',dataKey:'apellidos'},{header:'Piezas',dataKey:'total_piezas',format:'number'},{header:'Horas',dataKey:'total_horas',format:'number'},{header:'Total a Pagar',dataKey:'total_ganado',format:'currency'}],`Ranking_${getLocalFormattedDate(new Date())}`,'Ranking de Producción - Liquidación'); toast.success('PDF generado correctamente') } catch(e){ console.error(e); toast.error('Error al generar PDF') } finally{ setIsExporting(false) } }
+  const hasAnomalies = turnosAbiertosAntiguos.length>0||turnosAnomalos.length>0||registrosSinTurno.length>0||registrosPrecioCero.length>0
+  const totalAlertas = turnosAbiertosAntiguos.length+turnosAnomalos.length+registrosSinTurno.length+registrosPrecioCero.length
+  const rangoDisplay = fromDate && toDate ? `${formatDisplayDate(fromDate)} → ${formatDisplayDate(toDate)}` : fromDate ? `Desde ${formatDisplayDate(fromDate)}` : toDate ? `Hasta ${formatDisplayDate(toDate)}` : 'Todo el historial'
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 md:px-6 py-6 md:py-8 animate-in fade-in duration-300">
-      {/* HEADER */}
-      <div className="mb-8 border-b border-slate-200 pb-5">
-        <h1 className="text-2xl md:text-3xl font-bold text-slate-900 flex items-center gap-3">
-          <div className="bg-primary/10 p-2 rounded-lg">
-            <LayoutDashboard className="text-primary" size={24} aria-hidden="true" />
+    <div className="container mx-auto max-w-7xl px-4 md:px-6 py-6 md:py-8 space-y-6">
+      {/* Header profesional sin guiones bajos */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-xl bg-[#1E3A5F]/10 flex items-center justify-center shrink-0">
+            <LayoutDashboard className="text-[#1E3A5F]" size={24}/>
           </div>
-          Panel de Administración
-        </h1>
-        <p className="text-sm md:text-base text-slate-600 mt-2">
-          Supervisión de producción, eficiencia y gestión de catálogos.
-        </p>
-      </div>
-
-      {/* CONTROLES: FILTROS Y EXPORTACIÓN */}
-      <div className="bg-slate-50 p-4 md:p-5 rounded-xl border border-slate-200 mb-8 flex flex-col lg:flex-row gap-5 justify-between items-start lg:items-center">
-        
-        <div className="flex flex-col md:flex-row flex-wrap items-start md:items-center gap-4 w-full lg:w-auto">
-          {/* Inputs de Fecha */}
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <CalendarIcon className="text-slate-500 hidden sm:block shrink-0" size={20} aria-hidden="true" />
-            
-            <div className="grid grid-cols-[1fr_auto_1fr] sm:flex items-center gap-2 w-full sm:w-auto">
-              <label htmlFor="fromDate" className="sr-only">Fecha de inicio</label>
-              <input 
-                id="fromDate"
-                type="date" 
-                value={fromDate} 
-                onChange={(e) => setFromDate(e.target.value)} 
-                className="w-full sm:w-32 md:w-36 min-w-0 border border-slate-300 text-sm p-2 rounded-md text-slate-900 bg-white focus:ring-2 focus:ring-primary outline-none transition-shadow shadow-sm"
-              />
-              <span className="text-slate-400 text-sm font-medium shrink-0">a</span>
-              <label htmlFor="toDate" className="sr-only">Fecha de fin</label>
-              <input 
-                id="toDate"
-                type="date" 
-                value={toDate} 
-                onChange={(e) => setToDate(e.target.value)} 
-                className="w-full sm:w-32 md:w-36 min-w-0 border border-slate-300 text-sm p-2 rounded-md text-slate-900 bg-white focus:ring-2 focus:ring-primary outline-none transition-shadow shadow-sm"
-              />
+          <div className="flex-1">
+            <h1 className="text-2xl md:text-[26px] font-bold tracking-tight text-slate-900 leading-tight">Panel de Administración</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 border font-medium text-[11px] gap-1.5">
+                <ShieldCheck size={12}/> Tarifa congelada al registrar
+              </Badge>
+              <span className="text-[13px] text-slate-600">Liquidación garantizada sin cambios retroactivos • Cálculo con precio histórico fijo</span>
             </div>
           </div>
-          
-          {/* Botones de Rango Rápido */}
-          <div className="grid grid-cols-3 sm:flex gap-2 w-full md:w-auto md:border-l md:border-slate-300 md:pl-4">
-            <button onClick={setHoy} className="w-full sm:w-auto px-4 py-2 text-sm font-semibold border border-slate-300 rounded-md text-slate-700 bg-white hover:bg-slate-100 transition-colors shadow-sm">Hoy</button>
-            <button onClick={setSemana} className="w-full sm:w-auto px-4 py-2 text-sm font-semibold border border-slate-300 rounded-md text-slate-700 bg-white hover:bg-slate-100 transition-colors shadow-sm">Semana</button>
-            <button onClick={setMes} className="w-full sm:w-auto px-4 py-2 text-sm font-semibold border border-slate-300 rounded-md text-slate-700 bg-white hover:bg-slate-100 transition-colors shadow-sm">Mes</button>
-          </div>
-        </div>
-        
-        {/* Exportación */}
-        <div className="flex gap-3 w-full lg:w-auto pt-4 lg:pt-0 border-t border-slate-200 lg:border-0">
-          <button
-            onClick={handleExportExcel}
-            disabled={rankingData.length === 0 || isLoading || isExporting}
-            className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-white text-slate-700 border border-slate-300 px-4 py-2 rounded-md font-semibold hover:bg-slate-100 transition-colors disabled:opacity-50 text-sm shadow-sm min-w-25"
-          >
-            {isExporting ? <Loader2 size={18} className="animate-spin text-slate-500" /> : <FileSpreadsheet size={18} className="text-slate-500" />}
-            <span>Excel</span>
-          </button>
-          <button
-            onClick={handleExportPDF}
-            disabled={rankingData.length === 0 || isLoading || isExporting}
-            className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-white text-slate-700 border border-slate-300 px-4 py-2 rounded-md font-semibold hover:bg-slate-100 transition-colors disabled:opacity-50 text-sm shadow-sm min-w-25"
-          >
-            {isExporting ? <Loader2 size={18} className="animate-spin text-slate-500" /> : <FileText size={18} className="text-slate-500" />}
-            <span>PDF</span>
-          </button>
         </div>
       </div>
 
-      {/* ESTADO DE ERROR */}
-      {isError && (
-        <div className="mb-8 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3 text-red-800 shadow-sm">
-          <AlertCircle className="shrink-0 mt-0.5" size={20} aria-hidden="true" />
-          <div>
-            <h3 className="font-semibold text-sm">Error de conexión</h3>
-            <p className="text-sm opacity-90 mt-1">No pudimos cargar los datos. Verifica tu conexión o intenta recargar la página.</p>
+      {/* Filtros uniformes */}
+      <div className="bg-white p-5 md:p-6 rounded-xl border border-slate-200 shadow-sm">
+        <div className="flex items-center gap-2.5 mb-5">
+          <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center">
+            <Filter size={16} className="text-slate-600"/>
+          </div>
+          <h2 className="font-semibold text-[14px] text-slate-900">Filtros de Período y Operario</h2>
+          {(fromDate||toDate||selectedTrabajador!=='todos')&&<Badge variant="secondary" className="ml-1 text-[11px] font-medium">Filtros activos</Badge>}
+        </div>
+        
+        <div className="grid lg:grid-cols-[auto_1fr] gap-6 items-end">
+          <div className="flex flex-wrap gap-2">
+            <button onClick={setHoy} className="min-h-11 px-4 text-[13px] font-semibold border border-slate-200 rounded-lg bg-white hover:bg-slate-50 hover:border-slate-300 transition-colors">Hoy</button>
+            <button onClick={setSemana} className="min-h-11 px-4 text-[13px] font-semibold border border-slate-200 rounded-lg bg-white hover:bg-slate-50 hover:border-slate-300 transition-colors">Esta Semana</button>
+            <button onClick={setQuincena} className="min-h-11 px-4 text-[13px] font-semibold border border-slate-200 rounded-lg bg-white hover:bg-slate-50 hover:border-slate-300 transition-colors">Quincena</button>
+            <button onClick={setMes} className="min-h-11 px-4 text-[13px] font-semibold border border-slate-200 rounded-lg bg-white hover:bg-slate-50 hover:border-slate-300 transition-colors">Mes Actual</button>
+          </div>
+          
+          <div className="grid md:grid-cols-[1fr_1fr_1fr_auto] gap-4 items-end">
+            <div className="space-y-1.5">
+              <label htmlFor="fromDate" className="text-[12px] font-semibold text-slate-700">Desde</label>
+              <input id="fromDate" type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} className="min-h-11 w-full border border-slate-200 text-[13px] p-2.5 rounded-lg bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none transition"/>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="toDate" className="text-[12px] font-semibold text-slate-700">Hasta</label>
+              <input id="toDate" type="date" value={toDate} onChange={e=>setToDate(e.target.value)} className="min-h-11 w-full border border-slate-200 text-[13px] p-2.5 rounded-lg bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none transition"/>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="filtroTrabajador" className="text-[12px] font-semibold text-slate-700">Operario</label>
+              <select id="filtroTrabajador" value={selectedTrabajador} onChange={e=>setSelectedTrabajador(e.target.value)} className="min-h-11 w-full border border-slate-200 text-[13px] p-2.5 rounded-lg bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none">
+                <option value="todos">Todos los operarios</option>
+                {data?.perfiles.map(p=><option key={p.id} value={p.id}>{p.nombres} {p.apellidos}</option>)}
+              </select>
+            </div>
+            <button onClick={limpiar} className="min-h-11 px-4 text-[13px] font-medium border border-slate-200 rounded-lg bg-slate-50 hover:bg-slate-100 flex items-center gap-2 transition-colors">
+              <X size={14}/>Limpiar
+            </button>
           </div>
         </div>
-      )}
-
-      {/* MÉTRICAS GLOBALES */}
-      {isLoading ? (
-        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
-          {[1, 2, 3].map(i => <div key={i} className="h-28 bg-slate-200 animate-pulse rounded-xl" />)}
-        </div>
-      ) : (
-        <div className={`grid sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6 items-stretch transition-opacity duration-200 ${isFetching ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
-          <MetricCard title="Operarios con Producción" value={totalTrabajadoresPeriodo} />
-          <MetricCard title="Piezas Confeccionadas" value={totalPiezasPeriodo} />
-          <MetricCard title="Inversión / Pago Total" value={`$${totalGanadoPeriodo.toFixed(2)}`} />
-        </div>
-      )}
-
-      {/* RANKING Y EFICIENCIA */}
-      <div className={`grid lg:grid-cols-2 gap-6 mb-8 items-stretch transition-opacity duration-200 ${isFetching && !isLoading ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
-        {/* RANKING */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-87.5 h-full">
-          <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-2 rounded-t-xl shrink-0">
-            <Users size={18} className="text-primary" aria-hidden="true" />
-            <h2 className="font-semibold text-slate-800">Ranking de Producción</h2>
+        
+        <div className="mt-6 flex flex-wrap gap-3 border-t border-slate-100 pt-5 items-center justify-between">
+          <div className="flex flex-wrap gap-3">
+            <button onClick={handleExcel} disabled={!resumenData.length||isLoading||isExporting} className="min-h-11 px-5 bg-[#1E3A5F] text-white rounded-lg text-[13px] font-semibold disabled:opacity-50 flex items-center gap-2 shadow-sm hover:bg-[#1E3A5F]/90 transition-colors">
+              {isExporting?<Loader2 className="animate-spin" size={16}/>:<FileSpreadsheet size={16}/>}Exportar Liquidación Excel
+            </button>
+            <button onClick={handlePDF} disabled={!rankingData.length||isLoading||isExporting} className="min-h-11 px-5 bg-white border border-slate-200 rounded-lg text-[13px] font-semibold flex items-center gap-2 hover:bg-slate-50 transition-colors">
+              <FileText size={16}/>PDF Resumen
+            </button>
           </div>
-          <div className="overflow-y-auto p-2 flex-1 scrollbar-thin max-h-125">
-            {rankingData.length === 0 && !isLoading ? (
-              <div className="flex flex-col items-center justify-center h-full min-h-50 text-slate-400">
-                <LayoutDashboard size={32} className="mb-2 opacity-50" />
-                <p className="text-sm font-medium">Sin datos en este periodo</p>
+          <span className="text-[12px] text-slate-500 flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-full border">
+            <CalIcon size={12}/> {rangoDisplay}
+          </span>
+        </div>
+      </div>
+
+      {isError&&<div className="p-4 bg-red-50 border border-red-200 rounded-xl flex gap-3 text-red-800"><AlertCircle size={20} className="shrink-0"/><div><h3 className="font-semibold text-[13px]">Error al cargar datos</h3><p className="text-[13px] mt-1">No se pudieron cargar los datos de liquidación. Intenta recargar.</p></div></div>}
+
+      {/* Anomalías - presentación entendible para usuario final */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <div className="flex items-start gap-3 mb-4">
+          <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${hasAnomalies?'bg-amber-100 text-amber-700':'bg-emerald-50 text-emerald-700'}`}>
+            {hasAnomalies?<AlertTriangle size={18}/>:<ShieldCheck size={18}/>}
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center gap-2.5">
+              <h3 className="font-semibold text-[14px] text-slate-900">Centro de Alertas Operativas</h3>
+              {hasAnomalies?
+                <Badge className="bg-amber-100 text-amber-800 border-amber-200 border text-[11px] font-medium">{totalAlertas} requieren atención</Badge>:
+                <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 border text-[11px] font-medium">Operación normal</Badge>
+              }
+            </div>
+            <p className="text-[12px] text-slate-500 mt-1">
+              {hasAnomalies ? 'Se detectaron inconsistencias entre asistencia y producción que requieren revisión' : 'Asistencia y producción cuadran correctamente. No hay inconsistencias.'}
+            </p>
+          </div>
+        </div>
+        
+        {hasAnomalies&&<div className="grid md:grid-cols-2 gap-3 mt-1">
+          {turnosAbiertosAntiguos.length>0&&(
+            <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4">
+              <div className="flex items-center gap-2 mb-1">
+                <Badge className="bg-amber-100 text-amber-800 border-amber-200 border text-[10px]">Turnos sin cerrar</Badge>
+                <span className="text-[11px] font-bold text-amber-800">{turnosAbiertosAntiguos.length}</span>
               </div>
-            ) : (
-              rankingData.map((r) => (
-                <div key={r.id} className="flex justify-between items-center p-3 hover:bg-slate-50 rounded-lg transition-colors border-b border-slate-50 last:border-0 group">
-                  <span className="font-medium text-slate-700 group-hover:text-primary transition-colors">{r.nombres} {r.apellidos}</span>
-                  <div className="text-right">
-                    <span className="block text-sm text-slate-500">{r.total_piezas} piezas</span>
-                    <span className="block font-bold text-emerald-600">${r.total_ganado.toFixed(2)}</span>
-                  </div>
-                </div>
-              ))
-            )}
+              <p className="text-[12px] font-medium text-amber-900">Turnos abiertos de días anteriores</p>
+              <p className="text-[11px] text-amber-700/80 mt-1">Hay operarios que no cerraron su jornada. Verificar si olvidaron marcar salida.</p>
+            </div>
+          )}
+          {turnosAnomalos.length>0&&(
+            <div className="bg-red-50/70 border border-red-200 rounded-xl p-4">
+              <div className="flex items-center gap-2 mb-1">
+                <Badge className="bg-red-100 text-red-800 border-red-200 border text-[10px]">Duración fuera de rango</Badge>
+                <span className="text-[11px] font-bold text-red-800">{turnosAnomalos.length}</span>
+              </div>
+              <p className="text-[12px] font-medium text-red-900">Jornadas con tiempo excesivo o muy corto</p>
+              <p className="text-[11px] text-red-700/80 mt-1">Turnos de más de 12 horas o cerrados inmediatamente. Revisar entradas/salidas.</p>
+            </div>
+          )}
+          {registrosSinTurno.length>0&&(
+            <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4">
+              <div className="flex items-center gap-2 mb-1">
+                <Badge className="bg-amber-100 text-amber-800 border-amber-200 border text-[10px]">Producción sin asistencia</Badge>
+                <span className="text-[11px] font-bold text-amber-800">{registrosSinTurno.length}</span>
+              </div>
+              <p className="text-[12px] font-medium text-amber-900">Piezas registradas sin turno correspondiente</p>
+              <p className="text-[11px] text-amber-700/80 mt-1">Producción registrada en días sin asistencia marcada. Verificar registro de asistencia.</p>
+            </div>
+          )}
+          {registrosPrecioCero.length>0&&(
+            <div className="bg-red-50/70 border border-red-200 rounded-xl p-4">
+              <div className="flex items-center gap-2 mb-1">
+                <Badge className="bg-red-100 text-red-800 border-red-200 border text-[10px]">Precio no definido</Badge>
+                <span className="text-[11px] font-bold text-red-800">{registrosPrecioCero.length}</span>
+              </div>
+              <p className="text-[12px] font-medium text-red-900">Registros con tarifa en cero</p>
+              <p className="text-[11px] text-red-700/80 mt-1">Operaciones con precio no configurado. Asignar tarifa en catálogo de operaciones.</p>
+            </div>
+          )}
+        </div>}
+      </div>
+
+      {/* Métricas uniformes */}
+      {isLoading?
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">{[1,2,3,4].map(i=><div key={i} className="h-28 bg-slate-100 animate-pulse rounded-xl border border-slate-200"/>)}</div>:
+        <div className={`grid sm:grid-cols-2 lg:grid-cols-4 gap-4 ${isFetching?'opacity-60 transition-opacity':''}`}>
+          <MetricCard title="Total a Pagar" value={`$${totalGanado.toFixed(2)}`} subtitle="Con tarifa congelada al registrar" icon={DollarSign} highlight/>
+          <MetricCard title="Piezas Producidas" value={totalPiezas.toLocaleString('es-PE')} subtitle="En período seleccionado" icon={Package}/>
+          <MetricCard title="Horas Registradas" value={`${totalHoras.toFixed(1)}h`} subtitle="Solo turnos cerrados" icon={Clock}/>
+          <MetricCard title="Eficiencia Promedio" value={`$${eficienciaProm.toFixed(2)}/h`} subtitle="Promedio por hora trabajada" icon={TrendingUp}/>
+        </div>
+      }
+
+      <div className={`grid lg:grid-cols-2 gap-5 ${isFetching&&!isLoading?'opacity-60 transition-opacity':''}`}>
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-95">
+          <div className="p-4 border-b border-slate-100 bg-slate-50/50 rounded-t-xl flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-[#1E3A5F]/10 flex items-center justify-center"><Users size={14} className="text-[#1E3A5F]"/></div>
+            <h2 className="font-semibold text-[13px] text-slate-900">Ranking de Producción</h2>
+          </div>
+          <div className="overflow-y-auto p-2 flex-1 max-h-100">
+            {rankingData.length===0?<div className="text-center py-16"><p className="text-[13px] text-slate-400">Sin datos en el período seleccionado</p></div>:rankingData.map(r=><div key={r.id} className="flex justify-between items-center p-3.5 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100"><span className="font-medium text-[13px] text-slate-900">{r.nombres} {r.apellidos}</span><div className="text-right"><span className="block text-[11px] text-slate-500 font-medium">{r.total_piezas} piezas • {r.total_horas.toFixed(1)}h</span><span className="font-bold text-emerald-700 font-mono text-[13px]">${r.total_ganado.toFixed(2)}</span></div></div>)}
           </div>
         </div>
-        
-        {/* EFICIENCIA */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-87.5 h-full">
-          <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-2 rounded-t-xl shrink-0">
-            <CalendarIcon size={18} className="text-primary" aria-hidden="true" />
-            <h2 className="font-semibold text-slate-800">Eficiencia por Hora ($/hr)</h2>
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-95">
+          <div className="p-4 border-b border-slate-100 bg-slate-50/50 rounded-t-xl flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-[#1E3A5F]/10 flex items-center justify-center"><TrendingUp size={14} className="text-[#1E3A5F]"/></div>
+            <h2 className="font-semibold text-[13px] text-slate-900">Eficiencia por Hora</h2>
           </div>
-          <div className="overflow-y-auto p-2 flex-1 scrollbar-thin max-h-125">
-            {eficienciaData.length === 0 && !isLoading ? (
-               <div className="flex flex-col items-center justify-center h-full min-h-50 text-slate-400">
-                 <LayoutDashboard size={32} className="mb-2 opacity-50" />
-                 <p className="text-sm font-medium">Sin datos en este periodo</p>
-               </div>
-            ) : (
-              eficienciaData.map((e) => (
-                <div key={e.id} className="flex justify-between items-center p-3 hover:bg-slate-50 rounded-lg transition-colors border-b border-slate-50 last:border-0 group">
-                  <span className="font-medium text-slate-700 group-hover:text-primary transition-colors">{e.nombres} {e.apellidos}</span>
-                  <div className="text-right">
-                    <span className="block text-sm text-slate-500">{e.total_horas.toFixed(1)}h trabajadas</span>
-                    <span className="block font-bold text-primary">${e.eficiencia.toFixed(2)}/hr</span>
-                  </div>
-                </div>
-              ))
-            )}
+          <div className="overflow-y-auto p-2 flex-1 max-h-100">
+            {eficienciaData.length===0?<div className="text-center py-16"><p className="text-[13px] text-slate-400">Sin datos de eficiencia</p></div>:eficienciaData.map(e=><div key={e.id} className="flex justify-between items-center p-3.5 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100"><span className="font-medium text-[13px] text-slate-900">{e.nombres} {e.apellidos}</span><div className="text-right"><span className="block text-[11px] text-slate-500 font-medium">{e.total_horas.toFixed(1)} horas</span><span className="font-bold text-[#1E3A5F] font-mono text-[13px]">${e.eficiencia.toFixed(2)}/h</span></div></div>)}
           </div>
         </div>
       </div>
 
-      {/* TABS DE MANTENIMIENTO */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 mb-8">
-        <div className="mb-5">
-          <h2 className="font-bold text-xl text-slate-800">Gestión Operativa</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Administra el historial de registros y los catálogos base del sistema.
-          </p>
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 md:p-6">
+        <div className="flex items-center gap-2.5 mb-5">
+          <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center"><ShieldCheck size={16} className="text-slate-700"/></div>
+          <div>
+            <h2 className="font-bold text-[16px] text-slate-900 leading-none">Gestión Operativa</h2>
+            <p className="text-[11px] text-slate-500 mt-1">Catálogos y registro histórico de producción</p>
+          </div>
         </div>
-
         <Tabs defaultValue="historial" className="w-full">
-          <div className="w-full mb-6">
-            <TabsList className="flex w-full overflow-x-auto scrollbar-hide bg-slate-100 p-1.5 rounded-xl gap-1 items-center justify-start">
-              
-              <TabsTrigger 
-                value="historial" 
-                className="flex items-center gap-2 shrink-0 px-4 py-2.5 rounded-lg outline-none text-sm font-medium transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 data-[state=active]:text-primary data-[state=active]:bg-white data-[state=active]:shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                <History size={16} aria-hidden="true" />
-                <span>Historial</span>
-              </TabsTrigger>
-              
-              <TabsTrigger 
-                value="prendas" 
-                className="flex items-center gap-2 shrink-0 px-4 py-2.5 rounded-lg outline-none text-sm font-medium transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 data-[state=active]:text-primary data-[state=active]:bg-white data-[state=active]:shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                <Shirt size={16} aria-hidden="true" />
-                <span>Prendas</span>
-              </TabsTrigger>
-              
-              <TabsTrigger 
-                value="operaciones" 
-                className="flex items-center gap-2 shrink-0 px-4 py-2.5 rounded-lg outline-none text-sm font-medium transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 data-[state=active]:text-primary data-[state=active]:bg-white data-[state=active]:shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                <Scissors size={16} aria-hidden="true" />
-                <span>Operaciones</span>
-              </TabsTrigger>
-              
-              <TabsTrigger 
-                value="colores" 
-                className="flex items-center gap-2 shrink-0 px-4 py-2.5 rounded-lg outline-none text-sm font-medium transition-all text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 data-[state=active]:text-primary data-[state=active]:bg-white data-[state=active]:shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                <Palette size={16} aria-hidden="true" />
-                <span>Colores</span>
-              </TabsTrigger>
-
-            </TabsList>
-          </div>
-          
-          <div className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 rounded-lg">
-            <TabsContent value="historial" className="mt-0 outline-none"><HistorialGlobal /></TabsContent>
-            <TabsContent value="prendas" className="mt-0 outline-none"><PrendasList /></TabsContent>
-            <TabsContent value="operaciones" className="mt-0 outline-none"><OperacionesList /></TabsContent>
-            <TabsContent value="colores" className="mt-0 outline-none"><ColoresList /></TabsContent>
-          </div>
+          <TabsList className="flex overflow-x-auto bg-slate-100 p-1 rounded-xl gap-1 h-auto">
+            <TabsTrigger value="historial" className="flex gap-2 px-4 py-2.5 text-[13px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm rounded-lg transition-all"><History size={14}/>Historial</TabsTrigger>
+            <TabsTrigger value="prendas" className="flex gap-2 px-4 py-2.5 text-[13px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm rounded-lg transition-all"><Shirt size={14}/>Prendas</TabsTrigger>
+            <TabsTrigger value="operaciones" className="flex gap-2 px-4 py-2.5 text-[13px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm rounded-lg transition-all"><Scissors size={14}/>Operaciones</TabsTrigger>
+            <TabsTrigger value="colores" className="flex gap-2 px-4 py-2.5 text-[13px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm rounded-lg transition-all"><Palette size={14}/>Colores</TabsTrigger>
+          </TabsList>
+          <TabsContent value="historial" className="mt-5"><HistorialGlobal/></TabsContent>
+          <TabsContent value="prendas" className="mt-5"><PrendasList/></TabsContent>
+          <TabsContent value="operaciones" className="mt-5"><OperacionesList/></TabsContent>
+          <TabsContent value="colores" className="mt-5"><ColoresList/></TabsContent>
         </Tabs>
       </div>
-
     </div>
   )
 }
