@@ -8,8 +8,13 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       networkMode: 'offlineFirst',
-      refetchOnWindowFocus: true, 
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
       staleTime: 1000 * 60 * 2,
+      retry: 1,
+    },
+    mutations: {
+      networkMode: 'offlineFirst',
       retry: 1,
     },
   },
@@ -21,10 +26,10 @@ export default function App() {
       <BrowserRouter>
         <AuthProvider>
           <RoutesApp />
-          <Toaster 
-            position="top-right" 
-            richColors 
-            expand={true} 
+          <Toaster
+            position="top-right"
+            richColors
+            expand
             visibleToasts={4}
             closeButton
             duration={4000}
