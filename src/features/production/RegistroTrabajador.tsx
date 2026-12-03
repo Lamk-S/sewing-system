@@ -95,6 +95,28 @@ export default function RegistroTrabajador() {
       cantidadRef.current?.focus()
       return
     }
+    if (!prendaId) {
+      toast.error('Selecciona una prenda')
+      return
+    }
+    if (!operacionId) {
+      toast.error('Selecciona una operación válida')
+      return
+    }
+    const operacionIdNum = Number(operacionId)
+    if (isNaN(operacionIdNum) || operacionIdNum <= 0) {
+      toast.error('Selecciona una operación válida')
+      return
+    }
+    if (!colorId) {
+      toast.error('Selecciona un color válido')
+      return
+    }
+    const colorIdNum = Number(colorId)
+    if (isNaN(colorIdNum) || colorIdNum <= 0) {
+      toast.error('Selecciona un color válido')
+      return
+    }
     if (esTurnoObsoleto) {
       toast.error(`Tienes un turno abierto del ${turnoActivo.fecha}. Cierra el turno anterior.`)
       return
@@ -105,8 +127,8 @@ export default function RegistroTrabajador() {
       await db.registros_produccion.add({
         local_id: crypto.randomUUID(),
         trabajador_id: session.user.id,
-        operacion_id: Number(operacionId),
-        color_id: Number(colorId),
+        operacion_id: operacionIdNum,
+        color_id: colorIdNum,
         cantidad: cant,
         talla,
         lote: lote.trim().toUpperCase(),
@@ -170,196 +192,73 @@ export default function RegistroTrabajador() {
 
         <form onSubmit={handleSubmit} className="space-y-5 mt-4" aria-disabled={!turnoActivo ? 'true' : 'false'}>
           <div className={!turnoActivo ? 'opacity-50 pointer-events-none' : ''}>
-            <label htmlFor="prendaSelect" className="text-[13px] font-semibold text-slate-900 block mb-1.5">
-              1. Prenda a trabajar
-            </label>
-            <select
-              id="prendaSelect"
-              data-testid="prendaSelect"
-              value={prendaId}
-              onChange={e => {
-                setPrendaId(e.target.value)
-                setOperacionId('')
-              }}
-              className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none"
-              required
-            >
-              <option value="" disabled>
-                -- Selecciona prenda --
-              </option>
-              {prendas.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.codigo} - {p.nombre}
-                </option>
-              ))}
+            <label htmlFor="prendaSelect" className="text-[13px] font-semibold text-slate-900 block mb-1.5">1. Prenda a trabajar</label>
+            <select id="prendaSelect" data-testid="prendaSelect" value={prendaId} onChange={e => { setPrendaId(e.target.value); setOperacionId('') }} className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none" required>
+              <option value="" disabled>-- Selecciona prenda --</option>
+              {prendas.map(p => (<option key={p.id} value={p.id}>{p.codigo} - {p.nombre}</option>))}
             </select>
           </div>
 
           <div className={!turnoActivo ? 'opacity-50 pointer-events-none' : ''}>
-            <label htmlFor="operacionSelect" className="text-[13px] font-semibold text-slate-900 block mb-1.5">
-              2. Operación realizada
-            </label>
-            <select
-              id="operacionSelect"
-              data-testid="operacionSelect"
-              value={operacionId}
-              onChange={e => setOperacionId(e.target.value)}
-              className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none disabled:bg-slate-50"
-              disabled={!prendaId}
-              required
-            >
-              <option value="" disabled>
-                -- Selecciona operación --
-              </option>
-              {operacionesFiltradas.map(o => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre} - ${o.precio_fijo.toFixed(2)}
-                </option>
-              ))}
+            <label htmlFor="operacionSelect" className="text-[13px] font-semibold text-slate-900 block mb-1.5">2. Operación realizada</label>
+            <select id="operacionSelect" data-testid="operacionSelect" value={operacionId} onChange={e => setOperacionId(e.target.value)} className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none disabled:bg-slate-50" disabled={!prendaId} required>
+              <option value="" disabled>-- Selecciona operación --</option>
+              {operacionesFiltradas.map(o => (<option key={o.id} value={o.id}>{o.nombre} - ${o.precio_fijo.toFixed(2)}</option>))}
             </select>
           </div>
 
           <div className={`grid grid-cols-2 gap-4 ${!turnoActivo ? 'opacity-50 pointer-events-none' : ''}`}>
             <div>
-              <label htmlFor="colorSelect" className="text-[13px] font-semibold text-slate-900 block mb-1.5">
-                Color
-              </label>
-              <select
-                id="colorSelect"
-                data-testid="colorSelect"
-                value={colorId}
-                onChange={e => setColorId(e.target.value)}
-                className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary outline-none"
-                required
-              >
-                <option value="" disabled>
-                  -- Color --
-                </option>
-                {colores.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
+              <label htmlFor="colorSelect" className="text-[13px] font-semibold text-slate-900 block mb-1.5">Color</label>
+              <select id="colorSelect" data-testid="colorSelect" value={colorId} onChange={e => setColorId(e.target.value)} className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary outline-none" required>
+                <option value="" disabled>-- Color --</option>
+                {colores.map(c => (<option key={c.id} value={c.id}>{c.nombre}</option>))}
               </select>
             </div>
             <div>
-              <label htmlFor="tallaSelect" className="text-[13px] font-semibold text-slate-900 flex gap-1 items-center mb-1.5">
-                <Tags size={14} aria-hidden="true" />
-                Talla
-              </label>
-              <select
-                id="tallaSelect"
-                data-testid="tallaSelect"
-                value={talla}
-                onChange={e => setTalla(e.target.value as typeof TALLAS[number])}
-                className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary outline-none"
-              >
-                {TALLAS.map(t => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
+              <label htmlFor="tallaSelect" className="text-[13px] font-semibold text-slate-900 flex gap-1 items-center mb-1.5"><Tags size={14} aria-hidden="true" />Talla</label>
+              <select id="tallaSelect" data-testid="tallaSelect" value={talla} onChange={e => setTalla(e.target.value as typeof TALLAS[number])} className="w-full min-h-12 p-3 border border-slate-300 rounded-xl bg-white text-sm focus:ring-2 focus:ring-primary outline-none">
+                {TALLAS.map(t => (<option key={t} value={t}>{t}</option>))}
               </select>
             </div>
           </div>
 
           <div className={!turnoActivo ? 'opacity-50 pointer-events-none' : ''}>
-            <label htmlFor="loteInput" className="text-[13px] font-semibold text-slate-900 flex gap-1 items-center mb-1.5">
-              <Hash size={14} aria-hidden="true" />
-              Lote / Orden
-            </label>
-            <input
-              id="loteInput"
-              data-testid="loteInput"
-              value={lote}
-              onChange={e => setLote(e.target.value)}
-              placeholder="OP-1042"
-              className="w-full min-h-12 p-3 border border-slate-300 rounded-xl uppercase font-mono text-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none"
-            />
+            <label htmlFor="loteInput" className="text-[13px] font-semibold text-slate-900 flex gap-1 items-center mb-1.5"><Hash size={14} aria-hidden="true" />Lote / Orden</label>
+            <input id="loteInput" data-testid="loteInput" value={lote} onChange={e => setLote(e.target.value)} placeholder="OP-1042" className="w-full min-h-12 p-3 border border-slate-300 rounded-xl uppercase font-mono text-sm focus:ring-2 focus:ring-primary focus:border-primary outline-none" />
           </div>
 
           <div className={`${!turnoActivo ? 'opacity-50 pointer-events-none' : ''}`}>
-            <label htmlFor="cantidadInput" className="text-[13px] font-semibold text-slate-900 block mb-1.5">
-              Cantidad de piezas
-            </label>
+            <label htmlFor="cantidadInput" className="text-[13px] font-semibold text-slate-900 block mb-1.5">Cantidad de piezas</label>
             <div className="flex gap-2 items-start">
-              <input
-                id="cantidadInput"
-                data-testid="cantidadInput"
-                ref={cantidadRef}
-                type="number"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                min="1"
-                step="1"
-                value={cantidad}
-                onChange={e => setCantidad(e.target.value)}
-                className="w-28 min-h-12 p-3 text-center text-xl font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none font-mono"
-                placeholder="0"
-                required
-              />
+              <input id="cantidadInput" data-testid="cantidadInput" ref={cantidadRef} type="number" inputMode="numeric" pattern="[0-9]*" min="1" step="1" value={cantidad} onChange={e => setCantidad(e.target.value)} className="w-28 min-h-12 p-3 text-center text-xl font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none font-mono" placeholder="0" required />
               <div className="flex flex-wrap gap-1.5 flex-1">
-                {[1,5,10,12].map(n => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => handleQuickAdd(n)}
-                    className="min-h-11 min-w-11 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-primary outline-none transition"
-                    aria-label={`Agregar ${n} piezas`}
-                  >
-                    +{n}
-                  </button>
-                ))}
+                {[1,5,10,12].map(n => (<button key={n} type="button" onClick={() => handleQuickAdd(n)} className="min-h-11 min-w-11 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-primary outline-none transition" aria-label={`Agregar ${n} piezas`}>+{n}</button>))}
               </div>
             </div>
           </div>
 
           {operacionSeleccionada && (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Calculator size={16} className="text-primary" aria-hidden="true" />
-                <span className="text-[13px] font-semibold text-slate-900">Cálculo estimado</span>
-              </div>
+              <div className="flex items-center gap-2 mb-3"><Calculator size={16} className="text-primary" aria-hidden="true" /><span className="text-[13px] font-semibold text-slate-900">Cálculo estimado</span></div>
               <div className="grid grid-cols-3 gap-3 text-center">
-                <div>
-                  <p className="text-[11px] uppercase tracking-widest text-slate-500">Tarifa</p>
-                  <p className="font-mono font-bold text-slate-900 mt-1">${tarifaUnitaria.toFixed(2)} / pz</p>
-                </div>
-                <div>
-                  <p className="text-[11px] uppercase tracking-widest text-slate-500">Cantidad</p>
-                  <p className="font-mono font-bold text-slate-900 mt-1">{cantidadNum || 0} pz</p>
-                </div>
-                <div className="bg-primary text-primary-foreground rounded-lg py-1.5">
-                  <p className="text-[11px] uppercase tracking-widest opacity-80">Subtotal</p>
-                  <p className="font-mono font-bold mt-1">${subtotalEstimado.toFixed(2)}</p>
-                </div>
+                <div><p className="text-[11px] uppercase tracking-widest text-slate-500">Tarifa</p><p className="font-mono font-bold text-slate-900 mt-1">${tarifaUnitaria.toFixed(2)} / pz</p></div>
+                <div><p className="text-[11px] uppercase tracking-widest text-slate-500">Cantidad</p><p className="font-mono font-bold text-slate-900 mt-1">{cantidadNum || 0} pz</p></div>
+                <div className="bg-primary text-primary-foreground rounded-lg py-1.5"><p className="text-[11px] uppercase tracking-widest opacity-80">Subtotal</p><p className="font-mono font-bold mt-1">${subtotalEstimado.toFixed(2)}</p></div>
               </div>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={isSaving || !turnoActivo}
-            aria-disabled={isSaving || !turnoActivo}
-            className="w-full bg-primary text-primary-foreground font-bold min-h-12 p-3.5 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm hover:bg-primary/90 transition focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 outline-none"
-          >
-            {isSaving ? <Loader2 className="animate-spin" size={20} aria-hidden="true" /> : <CheckCircle2 size={20} aria-hidden="true" />}
-            Registrar Bulto
+          <button type="submit" disabled={isSaving || !turnoActivo} aria-disabled={isSaving || !turnoActivo} className="w-full bg-primary text-primary-foreground font-bold min-h-12 p-3.5 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm hover:bg-primary/90 transition focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 outline-none">
+            {isSaving ? <Loader2 className="animate-spin" size={20} aria-hidden="true" /> : <CheckCircle2 size={20} aria-hidden="true" />}Registrar Bulto
           </button>
         </form>
 
         {ultimosBultos && ultimosBultos.length > 0 && (
           <div className="mt-6 border-t pt-4">
-            <h4 className="text-[12px] font-semibold uppercase tracking-widest text-slate-500 flex items-center gap-1.5 mb-2">
-              <PackageCheck size={14} /> Últimos bultos del turno
-            </h4>
+            <h4 className="text-[12px] font-semibold uppercase tracking-widest text-slate-500 flex items-center gap-1.5 mb-2"><PackageCheck size={14} /> Últimos bultos del turno</h4>
             <div className="space-y-1.5">
-              {ultimosBultos.map(b => (
-                <div key={b.id} className="flex justify-between text-xs bg-slate-50 border rounded-lg px-3 py-2">
-                  <span className="text-slate-600">{b.cantidad} pz • {b.talla} • {b.lote || 'Sin lote'}</span>
-                  <span className="font-mono font-semibold text-slate-900">${(b.precio_aplicado || 0).toFixed(2)} c/u</span>
-                </div>
-              ))}
+              {ultimosBultos.map(b => (<div key={b.id} className="flex justify-between text-xs bg-slate-50 border rounded-lg px-3 py-2"><span className="text-slate-600">{b.cantidad} pz • {b.talla} • {b.lote || 'Sin lote'}</span><span className="font-mono font-semibold text-slate-900">${(b.precio_aplicado || 0).toFixed(2)} c/u</span></div>))}
             </div>
           </div>
         )}
