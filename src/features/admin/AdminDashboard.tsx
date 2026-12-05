@@ -11,11 +11,13 @@ import { exportToPDF } from '../../shared/lib/exportUtils'
 import { exportLiquidacionExcel, type DetalleProduccionRow, type ResumenLiquidacionRow } from './utils/exportLiquidacionExcel'
 import { toast } from 'sonner'
 import { Badge } from '../../shared/components/ui/badge'
+import { usePersistentTab } from '../../shared/hooks/usePersistentTab'
 
 type PerfilTrabajador = { id: string; nombres: string; apellidos: string; rol: string }
 type TurnoConPerfil = { id: number; trabajador_id: string; fecha: string | null; hora_inicio: string; hora_fin: string | null; total_horas: number | null; estado: string | null; es_anomalo: boolean | null; perfiles: { nombres: string; apellidos: string } | null }
 type RegistroConRelaciones = { id: number; cantidad: number | null; precio_aplicado: number | null; fecha_trabajo: string | null; created_at: string | null; talla: string | null; lote: string | null; trabajador_id: string | null; perfiles: { nombres: string; apellidos: string } | null; operaciones: { nombre: string; prendas: { codigo: string; nombre: string } | null } | null; colores: { nombre: string } | null }
 
+const LIMIT_ADMIN = 5000
 const getLocalFormattedDate = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
 const formatDisplayDate = (isoDate: string) => {
   if (!isoDate) return ''
@@ -42,12 +44,13 @@ const MetricCard = ({ title, value, subtitle, icon: Icon, highlight }: { title: 
 )
 
 export default function AdminDashboard() {
+  const [activeTab, setActiveTab] = usePersistentTab<'historial' | 'prendas' | 'operaciones' | 'colores'>('lamksew_admin_tab', 'historial')
   const [fromDate, setFromDate] = useState(''); const [toDate, setToDate] = useState(''); const [selectedTrabajador, setSelectedTrabajador] = useState('todos'); const [isExporting, setIsExporting] = useState(false)
   const { data, isLoading, isError, isFetching } = useQuery({
     queryKey: ['admin-dashboard-full', fromDate, toDate, selectedTrabajador],
     queryFn: async () => {
       const { data: perfilesData, error: pe } = await supabase.from('perfiles').select('id,nombres,apellidos,rol').eq('rol','trabajador').order('nombres'); if (pe) throw pe
-      let qTurnos = supabase.from('turnos').select('*, perfiles(nombres,apellidos)'); let qRegistros = supabase.from('registros_produccion').select('id,cantidad,precio_aplicado,fecha_trabajo,created_at,talla,lote,trabajador_id,perfiles(nombres,apellidos),operaciones(nombre,prendas(codigo,nombre)),colores(nombre)').order('created_at',{ascending:false}).limit(500)
+      let qTurnos = supabase.from('turnos').select('*, perfiles(nombres,apellidos)'); let qRegistros = supabase.from('registros_produccion').select('id,cantidad,precio_aplicado,fecha_trabajo,created_at,talla,lote,trabajador_id,perfiles(nombres,apellidos),operaciones(nombre,prendas(codigo,nombre)),colores(nombre)').order('created_at',{ascending:false}).limit(LIMIT_ADMIN)
       if (fromDate) { qTurnos = qTurnos.gte('fecha', fromDate); qRegistros = qRegistros.gte('fecha_trabajo', fromDate) }
       if (toDate) { qTurnos = qTurnos.lte('fecha', toDate); qRegistros = qRegistros.lte('fecha_trabajo', toDate) }
       if (selectedTrabajador!=='todos') { qTurnos = qTurnos.eq('trabajador_id', selectedTrabajador); qRegistros = qRegistros.eq('trabajador_id', selectedTrabajador) }
@@ -79,10 +82,10 @@ export default function AdminDashboard() {
   const hasAnomalies = turnosAbiertosAntiguos.length>0||turnosAnomalos.length>0||registrosSinTurno.length>0||registrosPrecioCero.length>0
   const totalAlertas = turnosAbiertosAntiguos.length+turnosAnomalos.length+registrosSinTurno.length+registrosPrecioCero.length
   const rangoDisplay = fromDate && toDate ? `${formatDisplayDate(fromDate)} → ${formatDisplayDate(toDate)}` : fromDate ? `Desde ${formatDisplayDate(fromDate)}` : toDate ? `Hasta ${formatDisplayDate(toDate)}` : 'Todo el historial'
+  const isLimitReached = (data?.registros.length ?? 0) >= LIMIT_ADMIN
 
   return (
     <div className="container mx-auto max-w-7xl px-4 md:px-6 py-6 md:py-8 space-y-6">
-      {/* Header profesional sin guiones bajos */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
         <div className="flex items-start gap-4">
           <div className="w-12 h-12 rounded-xl bg-[#1E3A5F]/10 flex items-center justify-center shrink-0">
@@ -100,7 +103,6 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Filtros uniformes */}
       <div className="bg-white p-5 md:p-6 rounded-xl border border-slate-200 shadow-sm">
         <div className="flex items-center gap-2.5 mb-5">
           <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center">
@@ -153,11 +155,16 @@ export default function AdminDashboard() {
             <CalIcon size={12}/> {rangoDisplay}
           </span>
         </div>
+        {isLimitReached && (
+          <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2.5 text-amber-800">
+            <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+            <p className="text-[12px] leading-snug">Se alcanzó el límite de {LIMIT_ADMIN} registros. Usa filtros de fecha para liquidaciones completas sin truncamiento.</p>
+          </div>
+        )}
       </div>
 
       {isError&&<div className="p-4 bg-red-50 border border-red-200 rounded-xl flex gap-3 text-red-800"><AlertCircle size={20} className="shrink-0"/><div><h3 className="font-semibold text-[13px]">Error al cargar datos</h3><p className="text-[13px] mt-1">No se pudieron cargar los datos de liquidación. Intenta recargar.</p></div></div>}
 
-      {/* Anomalías - presentación entendible para usuario final */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <div className="flex items-start gap-3 mb-4">
           <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${hasAnomalies?'bg-amber-100 text-amber-700':'bg-emerald-50 text-emerald-700'}`}>
@@ -221,7 +228,6 @@ export default function AdminDashboard() {
         </div>}
       </div>
 
-      {/* Métricas uniformes */}
       {isLoading?
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">{[1,2,3,4].map(i=><div key={i} className="h-28 bg-slate-100 animate-pulse rounded-xl border border-slate-200"/>)}</div>:
         <div className={`grid sm:grid-cols-2 lg:grid-cols-4 gap-4 ${isFetching?'opacity-60 transition-opacity':''}`}>
@@ -261,7 +267,7 @@ export default function AdminDashboard() {
             <p className="text-[11px] text-slate-500 mt-1">Catálogos y registro histórico de producción</p>
           </div>
         </div>
-        <Tabs defaultValue="historial" className="w-full">
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)} className="w-full">
           <TabsList className="flex overflow-x-auto bg-slate-100 p-1 rounded-xl gap-1 h-auto">
             <TabsTrigger value="historial" className="flex gap-2 px-4 py-2.5 text-[13px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm rounded-lg transition-all"><History size={14}/>Historial</TabsTrigger>
             <TabsTrigger value="prendas" className="flex gap-2 px-4 py-2.5 text-[13px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm rounded-lg transition-all"><Shirt size={14}/>Prendas</TabsTrigger>
