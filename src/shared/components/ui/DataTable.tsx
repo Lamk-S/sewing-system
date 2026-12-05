@@ -18,6 +18,7 @@ interface DataTableProps<T> {
   searchableKey?: keyof T
   pageSize?: number
   pageSizeOptions?: number[]
+  hideSearch?: boolean
 }
 
 function getNestedValue(obj: unknown, path: string): unknown {
@@ -37,6 +38,20 @@ function getSortableValue(row: unknown, accessorKey?: string): string {
   return String(val).toLowerCase()
 }
 
+function deepContains(value: unknown, lower: string): boolean {
+  if (value === null || value === undefined) return false
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value).toLowerCase().includes(lower)
+  }
+  if (Array.isArray(value)) {
+    return value.some(v => deepContains(v, lower))
+  }
+  if (typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some(v => deepContains(v, lower))
+  }
+  return false
+}
+
 export function DataTable<T>({
   data,
   columns,
@@ -44,6 +59,7 @@ export function DataTable<T>({
   searchableKey,
   pageSize = 10,
   pageSizeOptions = [10, 25, 50],
+  hideSearch = false,
 }: DataTableProps<T>) {
   const [searchTerm, setSearchTerm] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -52,19 +68,16 @@ export function DataTable<T>({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
 
   const filteredData = useMemo(() => {
-    if (!searchTerm) return data
+    if (hideSearch || !searchTerm) return data
     const lowerSearch = searchTerm.toLowerCase()
     return data.filter(item => {
       if (searchableKey) {
         const val = String((item as Record<string, unknown>)[searchableKey as string] || '').toLowerCase()
         return val.includes(lowerSearch)
       }
-      return Object.values(item as Record<string, unknown>).some(val =>
-        (typeof val === 'string' || typeof val === 'number') &&
-        String(val).toLowerCase().includes(lowerSearch)
-      )
+      return deepContains(item, lowerSearch)
     })
-  }, [data, searchTerm, searchableKey])
+  }, [data, searchTerm, searchableKey, hideSearch])
 
   const sortedData = useMemo(() => {
     if (!sortKey) return filteredData
@@ -86,7 +99,7 @@ export function DataTable<T>({
 
   React.useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, pageSizeState])
+  }, [searchTerm, pageSizeState, filteredData])
 
   const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSizeState))
   const paginatedData = useMemo(() => {
@@ -112,11 +125,15 @@ export function DataTable<T>({
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row gap-3 justify-between">
-        <div className="flex items-center relative max-w-sm w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" aria-hidden="true" />
-          <Input placeholder={searchPlaceholder} value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-9 min-h-11 bg-white border-slate-200 rounded-lg" aria-label={searchPlaceholder} />
-        </div>
-        <div className="flex items-center gap-2.5">
+        {!hideSearch ? (
+          <div className="flex items-center relative max-w-sm w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" aria-hidden="true" />
+            <Input placeholder={searchPlaceholder} value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-9 min-h-11 bg-white border-slate-200 rounded-lg" aria-label={searchPlaceholder} />
+          </div>
+        ) : (
+          <div className="hidden sm:block" />
+        )}
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
           <label htmlFor="pageSizeSelect" className="text-[12px] font-medium text-slate-600 whitespace-nowrap">Filas por página:</label>
           <select id="pageSizeSelect" value={pageSizeState} onChange={e => setPageSizeState(Number(e.target.value))} className="min-h-11 border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none">
             {pageSizeOptions.map(opt => (<option key={opt} value={opt}>{opt}</option>))}
