@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../shared/lib/supabase'
 import { DataTable, type ColumnDef } from '../../shared/components/ui/DataTable'
 import { Badge } from '../../shared/components/ui/badge'
-import { History, FileX, Loader2, Filter, Calendar, User, Shirt, DollarSign } from 'lucide-react'
+import { History, FileX, Loader2, Filter, Calendar, User, Shirt, DollarSign, AlertTriangle } from 'lucide-react'
 
 type RegistroGlobal = {
   id: number
@@ -18,9 +18,14 @@ type RegistroGlobal = {
   operaciones: { nombre: string; precio_fijo: number; prendas: { nombre: string; codigo: string } | null } | null
   colores: { nombre: string; codigo_hex: string | null } | null
 }
+
+type RegistroDisplay = RegistroGlobal & { subtotal: number }
+
 type PerfilOpt = { id: string; nombres: string; apellidos: string }
 type PrendaOpt = { id: number; nombre: string; codigo: string }
 type AnomaliaFiltro = 'todos' | 'precio_cero' | 'normal'
+
+const LIMIT_REGISTROS = 5000
 
 export default function HistorialGlobal() {
   const [search, setSearch] = useState('')
@@ -33,7 +38,7 @@ export default function HistorialGlobal() {
   const { data, isLoading } = useQuery({
     queryKey: ['historial-global-full', fromDate, toDate, filtroOperario],
     queryFn: async () => {
-      let q = supabase.from('registros_produccion').select(`id,cantidad,precio_aplicado,fecha_trabajo,created_at,talla,lote,trabajador_id,perfiles(nombres,apellidos),operaciones(nombre,precio_fijo,prendas(nombre,codigo)),colores(nombre,codigo_hex)`).order('created_at',{ascending:false}).limit(500)
+      let q = supabase.from('registros_produccion').select(`id,cantidad,precio_aplicado,fecha_trabajo,created_at,talla,lote,trabajador_id,perfiles(nombres,apellidos),operaciones(nombre,precio_fijo,prendas(nombre,codigo)),colores(nombre,codigo_hex)`).order('created_at',{ascending:false}).limit(LIMIT_REGISTROS)
       if (fromDate) q = q.gte('fecha_trabajo', fromDate)
       if (toDate) q = q.lte('fecha_trabajo', toDate)
       if (filtroOperario!=='todos') q = q.eq('trabajador_id', filtroOperario)
@@ -45,19 +50,19 @@ export default function HistorialGlobal() {
     }
   })
 
-  const registrosFiltrados = useMemo(()=>{
+  const registrosFiltrados: RegistroDisplay[] = useMemo(()=>{
     if (!data) return []
-    let list = [...data.registros]
+    let list: RegistroGlobal[] = [...data.registros]
     if (filtroPrenda!=='todos') list = list.filter(r=>String(r.operaciones?.prendas?.codigo||'')===filtroPrenda || r.operaciones?.prendas?.nombre===filtroPrenda)
     if (filtroAnomalia==='precio_cero') list = list.filter(r=>(Number(r.precio_aplicado)||0)<=0)
     if (filtroAnomalia==='normal') list = list.filter(r=>(Number(r.precio_aplicado)||0)>0)
     if (search) { const s=search.toLowerCase(); list = list.filter(r=>`${r.perfiles?.nombres||''} ${r.perfiles?.apellidos||''} ${r.lote||''} ${r.operaciones?.nombre||''} ${r.operaciones?.prendas?.codigo||''} ${r.colores?.nombre||''}`.toLowerCase().includes(s)) }
-    return list
+    return list.map(r=>({ ...r, subtotal: (Number(r.cantidad)||0)*(Number(r.precio_aplicado)||0) }))
   },[data, search, filtroPrenda, filtroAnomalia])
 
-  const totales = useMemo(()=>{ const piezas=registrosFiltrados.reduce((a,r)=>a+(Number(r.cantidad)||0),0); const importe=registrosFiltrados.reduce((a,r)=>a+(Number(r.cantidad)||0)*(Number(r.precio_aplicado)||0),0); return { piezas, importe, count: registrosFiltrados.length } },[registrosFiltrados])
+  const totales = useMemo(()=>{ const piezas=registrosFiltrados.reduce((a,r)=>a+(Number(r.cantidad)||0),0); const importe=registrosFiltrados.reduce((a,r)=>a+r.subtotal,0); return { piezas, importe, count: registrosFiltrados.length } },[registrosFiltrados])
 
-  const columns: ColumnDef<RegistroGlobal>[] = [
+  const columns: ColumnDef<RegistroDisplay>[] = [
     { header:'Fecha/Hora', accessorKey:'created_at', cell:(r)=>{ const dt=r.created_at?new Date(r.created_at):null; return <span className="text-[12px] font-medium text-slate-600 whitespace-nowrap">{dt?dt.toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'}):'-'}</span> } },
     { header:'Trabajador', accessorKey:'perfiles.nombres', cell:(r)=><span className="font-semibold text-slate-900 text-[13px] whitespace-nowrap">{r.perfiles?.nombres} {r.perfiles?.apellidos}</span> },
     { header:'Prenda', accessorKey:'operaciones.prendas.codigo', cell:(r)=>r.operaciones?.prendas?<Badge variant="secondary" className="font-mono text-[11px] border border-slate-200 bg-slate-50">{r.operaciones.prendas.codigo}</Badge>:<span className="text-slate-400">-</span> },
@@ -66,11 +71,13 @@ export default function HistorialGlobal() {
     { header:'Color/Talla', accessorKey:'colores.nombre', cell:(r)=><div className="flex items-center gap-1.5 min-w-32.5">{r.colores?.codigo_hex&&<div className="w-3 h-3 rounded-full border shadow-sm shrink-0" style={{backgroundColor:r.colores.codigo_hex}}/>}<span className="text-[12px] text-slate-700 truncate">{r.colores?.nombre||'-'} {r.talla?`/ ${r.talla}`:''}</span></div> },
     { header:'Cant.', accessorKey:'cantidad', cell:(r)=><span className="font-bold font-mono text-slate-900 text-[13px]">{r.cantidad}</span> },
     { header:'Tarifa', accessorKey:'precio_aplicado', cell:(r)=><span className="font-mono text-[12px] text-slate-600">${(Number(r.precio_aplicado)||0).toFixed(2)}</span> },
-    { header:'Subtotal', accessorKey:'id', cell:(r)=>{ const sub=(Number(r.cantidad)||0)*(Number(r.precio_aplicado)||0); return <span className="font-bold font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-[12px] border border-emerald-100 whitespace-nowrap">${sub.toFixed(2)}</span> } },
+    { header:'Subtotal', accessorKey:'subtotal', cell:(r)=>{ return <span className="font-bold font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-[12px] border border-emerald-100 whitespace-nowrap">${r.subtotal.toFixed(2)}</span> } },
   ]
 
   if (isLoading) return <div className="flex flex-col items-center py-20 text-slate-500"><Loader2 className="animate-spin mb-3" size={32}/><span className="text-[13px]">Cargando historial...</span></div>
   if (!data || data.registros.length===0) return <div className="p-16 text-center bg-white rounded-xl border border-slate-200 shadow-sm"><FileX size={48} className="mx-auto mb-4 text-slate-300"/><p className="font-bold text-slate-700">Historial vacío</p><p className="text-[13px] text-slate-500 mt-1">No hay registros en el período seleccionado.</p></div>
+
+  const isLimitReached = data.registros.length >= LIMIT_REGISTROS
 
   return (
     <div className="space-y-5">
@@ -128,6 +135,13 @@ export default function HistorialGlobal() {
             <input id="toHist" type="date" value={toDate} onChange={e=>setToDate(e.target.value)} className="min-h-11 min-w-0 w-full border border-slate-200 rounded-lg px-2.5 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none"/>
           </div>
         </div>
+
+        {isLimitReached && (
+          <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2.5 text-amber-800">
+            <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+            <p className="text-[12px] leading-snug">Se alcanzó el límite de {LIMIT_REGISTROS} registros. Refina por fechas u operario para una liquidación completa. La exportación Excel usa los datos filtrados actualmente.</p>
+          </div>
+        )}
       </div>
       
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -137,7 +151,7 @@ export default function HistorialGlobal() {
           <span className="text-[11px] text-slate-500 ml-auto hidden sm:block">Tarifa congelada al momento del registro</span>
         </div>
         <div className="p-4">
-          <DataTable data={registrosFiltrados} columns={columns} searchPlaceholder="Filtrar en tabla por operario, lote u operación..." pageSize={10}/>
+          <DataTable data={registrosFiltrados} columns={columns} hideSearch pageSize={10}/>
         </div>
       </div>
     </div>
