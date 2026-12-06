@@ -1,106 +1,73 @@
 # LamkSew: Sistema de Producción y Destajo Offline-First
 
-Un sistema web progresivo (PWA) diseñado para la gestión de producción y cálculo de pagos a destajo en la industria de la confección. Construido para operar en entornos con **conectividad intermitente o nula**, garantizando que los operarios nunca pierdan un registro de producción.
+Un PWA para talleres de confección que **nunca pierde un bulto**. Diseñado para operar con conectividad intermitente o nula. Los operarios registran producción contra IndexedDB (Dexie) y sincronizan a Supabase con idempotencia garantizada por `local_id`.
 
-![Estado: En Desarrollo Activo](https://img.shields.io/badge/Estado-En_Desarrollo-blue)
-![Arquitectura: Offline First](https://img.shields.io/badge/Arquitectura-Offline_First-emerald)
-![Stack: React + Supabase](https://img.shields.io/badge/Stack-React_|_Vite_|_Supabase-646CFF)
-![CI Pipeline](https://github.com/Lamk-S/sewing-system/actions/workflows/ci.yml/badge.svg)
+[Estado: Producción](https://img.shields.io/badge/Estado-Producción-blue)
+[Arquitectura: Offline First](https://img.shields.io/badge/Arquitectura-Offline_First-emerald)
+[Stack: React 19 + Vite + Supabase](https://img.shields.io/badge/Stack-React_19_|_Vite_|_Supabase-646CFF)
+[CI Pipeline](https://github.com/Lamk-S/sewing-system/actions/workflows/ci.yml/badge.svg)
+[CodeQL](https://github.com/Lamk-S/sewing-system/actions/workflows/codeql.yml/badge.svg)
 
 ![LamkSew Admin Dashboard](./docs/images/3-admin-dashboard.png)
 
-## El Problema y la Solución
+## Problema y Solución
 
-**El Contexto:** En los talleres de confección textil, el pago a operarios se realiza comúnmente "a destajo" (por operación completada). Sin embargo, el wifi en los talleres suele ser inestable, y depender de papel o de sistemas cloud tradicionales genera cuellos de botella y pérdida de datos.
+**Problema:** El pago a destajo por operación (ej. Cerrar Costados $0.12) se pierde cuando el WiFi del taller falla. Sistemas cloud puros bloquean el registro. Papel genera doble pago y pérdida.
 
-**La Solución:** LamkSew es una PWA que funciona localmente. Los operarios inician su turno y registran sus bultos (piezas, operaciones, colores, lotes) directamente contra una base de datos local (IndexedDB). Cuando el dispositivo recupera la conexión, el sistema sincroniza silenciosamente con el servidor (Supabase) resolviendo conflictos.
+**Solución LamkSew:**
+1. **Offline-First real:** `RegistroTrabajador.tsx` y `TurnoManager.tsx` escriben en Dexie con `sync_status='pending'` y `local_id=UUIDv4`.
+2. **Lectura reactiva:** `useLiveQuery` muestra historial instantáneo sin red.
+3. **Sync resiliente:** `useSyncCatalogs.ts` detecta `window.online`, hace `upsert(..., onConflict: 'local_id')` bulk y fallback uno-a-uno si falla. Si reconecta tras perder el ACK, no duplica.
+4. **Anti-fraude DB:** Trigger `validar_integridad_turno()` calcula `total_horas` server-side, marca `es_anomalo` si >14h, <0 o `hora_fin` en futuro +30min. Trigger `validar_precio_produccion()` congela `precio_aplicado` desde `operaciones.precio_fijo`, bloqueando manipulación retroactiva.
 
-## Características Principales
+## Características Validadas en Código
 
-*   **100% Offline-First (Operarios):** Registro de producción, inicio/fin de turnos y lectura de catálogos sin conexión a internet.
-*   **Sincronización Resiliente:** Uso de UUIDs locales (`local_id`) para evitar duplicidad durante los *upserts* asíncronos en la nube, con fallback de recuperación ante fallos de integridad por lotes.
-*   **Auditoría y Anti-Fraude:** Protección contra manipulación del reloj del dispositivo (*Time Spoofing*) mediante Triggers de validación temporal en PostgreSQL, e inmutabilidad financiera garantizada en el historial.
-*   **Control de Asistencia:** Trazabilidad estricta de turnos para calcular la eficiencia real ($/hora).
-*   **Dashboard Administrativo (Tiempo Real):** Ranking de producción, eficiencia por operario, y exportación a PDF/Excel.
-*   **PWA Instalable:** Experiencia nativa en tablets y móviles, con caché de assets estáticos y fuentes.
-*   **Seguridad y RBAC:** Row Level Security (RLS) en PostgreSQL, garantizando que un operario solo pueda insertar/actualizar sus propios registros pendientes.
+- **Operario 100% offline:** Prendas/Operaciones/Colores filtradas por `activo=true` desde Dexie v5 (`[id+activo]`, `[prenda_id+activo]`). Registro con validación de `cantidad>0`, `operacionId`, `colorId`, turno obsoleto.
+- **Turnos:** Inicia con `fecha = America/Lima` vía `getLocalDateString()`, calcula `elapsed` en vivo con `setInterval(1s)` y `formatElapsed()`. Alerta de turno desfasado.
+- **Dashboard Trabajador:** `Dashboard.tsx` calcula `ganadoHoy`, `tarifa $/h`, evolución Lunes-Sábado con `obtenerInicioSemana()`, usando `precio_aplicado`.
+- **Admin:** `AdminDashboard.tsx` con LIMIT 5000, filtros por rango y operario, Centro de Alertas (turnos abiertos antiguos, anomalos, registros sin turno, precio cero), Ranking y Eficiencia, tabs persistidos con `usePersistentTab`. Export a Excel con 2 hojas (Resumen + Detalle) y PDF con `jspdf-autotable`.
+- **Catálogos:** `useAdmin` envuelve `useCrud` (React Query `staleTime: 2min`, `refetchOnWindowFocus:false`, toasts). Soft-delete vía `activo`.
+- **PWA:** `vite-plugin-pwa` con cache de assets.
 
-## Arquitectura y Flujo de Datos
-
-El sistema separa claramente el flujo de lectura (Admin) del flujo transaccional y offline (Operario).
+## Arquitectura y Flujo
 
 ```mermaid
 flowchart TD
-    subgraph Frontend [Aplicación Cliente - PWA]
-        UI[React Components]
-        AUTH[Supabase Auth]
-        DEXIE[(Dexie.js / IndexedDB)]
-        QUERY[TanStack Query]
+    subgraph Client [PWA - React 19]
+        UI[Pages: Login, Registro, Turno, Historial, Dashboard]
+        ADMIN[Admin: Dashboard, HistorialGlobal, Prendas/Operaciones/Colores]
+        HOOKS[useSyncCatalogs + useAdmin + usePersistentTab + useLiveQuery]
+        DEXIE[(Dexie SewingDB v5)]
+        QC[TanStack Query Client]
     end
-
     subgraph Backend [Supabase]
-        SUPA_API[API REST / Realtime]
-        DB[(PostgreSQL con RLS)]
+        AUTH[Auth JWT]
+        API[PostgREST]
+        DB[(Postgres + RLS + Triggers)]
     end
 
-    UI --> AUTH
-    AUTH <--> SUPA_API
-
-    %% Flujo Operario (Offline-First)
-    UI -- "Escritura (Sin conexión)" --> DEXIE
-    UI -- "Lectura (useLiveQuery)" --> DEXIE
-    DEXIE -- "Sync Background (Upsert)" --> SUPA_API
-
-    %% Flujo Admin (Online)
-    UI -- "Lectura (Dashboard/Historial)" --> QUERY
-    QUERY -- "Fetch" --> SUPA_API
-    
-    SUPA_API <--> DB
-
+    UI --> HOOKS
+    HOOKS --> DEXIE
+    DEXIE -- on online -> upsert local_id --> API
+    API --> DB
+    ADMIN --> QC --> API
+    HOOKS -- Sync Down activo=true --> DEXIE
 ```
 
-### Mecánica Offline-First (Deep Dive)
+### Mecánica Offline-First (Código Real)
 
-1. **Lectura (Sync Down):** Al haber conexión, el cliente descarga los catálogos (Prendas, Operaciones, Colores) y reemplaza la data local en Dexie usando transacciones `rw`.
-2. **Escritura (Local):** El trabajador registra su producción. Se guarda en IndexedDB con un `local_id` (UUIDv4) y un `sync_status = 'pending'`.
-3. **Sincronización (Sync Up):** Un *Event Listener* detecta cuando el navegador vuelve a estar `online`. Se agrupan los registros pendientes y se envían a Supabase mediante un `upsert` basado en el `local_id`. Si es exitoso, el estado local cambia a `synced`.
+1. **Sync Down:** `useSyncCatalogs.triggerSync()` descarga `prendas/operaciones/colores` donde `activo=true`, transacción `db.transaction('rw', ...) clear + bulkPut`.
+2. **Write Local:** `db.registros_produccion.add({local_id: crypto.randomUUID(), sync_status:'pending', precio_aplicado: operacion.precio_fijo})`.
+3. **Sync Up:** Lee `where('sync_status').equals('pending')`, `upsert(payload, {onConflict:'local_id'})`, `bulkUpdate` a `synced`. Toast de items subidos.
+4. **Seguridad:** Views `v_resumen_diario`, `v_ranking_trabajadores` con `security_invoker=true`.
 
-## Stack Tecnológico
+## Stack Técnico Real
 
-**Frontend & Estado:**
+**Frontend:** React 19, TS 5, Vite 6, React Router, Dexie 4 + dexie-react-hooks, TanStack Query v5 (retry:1, stale 2min), Tailwind v4, Radix UI, Lucide, Sonner toasts, `exceljs` + `file-saver` + `jspdf` (dynamic import), `date: America/Lima`.
 
-* [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Vite](https://vitejs.dev/)
-* [Dexie.js](https://dexie.org/) (Abstracción reactiva sobre IndexedDB)
-* [TanStack Query v5](https://tanstack.com/query/latest) (Para fetching y caché de reportes de administración)
-* [Vite PWA](https://vite-pwa-org.netlify.app/) (Service Workers, App Manifest)
+**Backend:** Supabase (Postgres), `rol_usuario` enum, RLS, `get_user_rol()` SECURITY DEFINER, triggers `tr_validar_turno` y `tr_validar_precio_produccion`.
 
-**UI & Estilos:**
-
-* [Tailwind CSS v4](https://tailwindcss.com/)
-* Componentes custom basados en [Radix UI](https://www.radix-ui.com/) y Lucide Icons
-* Exportación con `jspdf` y `exceljs`
-
-**Backend (BaaS):**
-
-* [Supabase](https://supabase.com/) (PostgreSQL 14.4)
-* Auth (JWT)
-* Políticas RLS (*Row Level Security*)
-* Vistas SQL seguras con `security_invoker = true`
-
-**Testing & CI/CD:**
-
-* [Vitest](https://vitest.dev/) + React Testing Library
-* `fake-indexeddb` (Para pruebas deterministas offline)
-* GitHub Actions (Pipeline automatizado)
-
-## Integración Continua (CI) y Calidad
-
-El proyecto cuenta con un *Quality Gate* automatizado mediante GitHub Actions. Cada Push o Pull Request hacia la rama `main` debe superar obligatoriamente:
-
-1. **Typechecking (`pnpm typecheck`):** Verificación estricta de tipos contra el esquema real de Supabase.
-2. **Análisis Estático (`pnpm lint`):** Validación de reglas de React Hooks y buenas prácticas vía ESLint.
-3. **Testing Automático (`pnpm test:run`):** Pruebas unitarias y de integración enfocadas en aislar lógica de negocio (pagos, cálculos de tiempo) y comprobar las mutaciones offline en Dexie.js.
-4. **Build de Producción (`pnpm build`):** Verificación del empaquetado de Vite y generación del Service Worker.
+**Testing & CI:** Vitest + RTL + `fake-indexeddb/auto`, `crypto.randomUUID` mock, Supabase mock, `renderWithProviders` (QueryClient retry:false). GitHub Actions `ci.yml` (pnpm 9, Node 22, VITE_SUPABASE_URL/ANON_KEY mock, typecheck, lint, test, build). CodeQL semanal lunes 02:30 UTC. Dependabot npm semanal minor+patch.
 
 ## Requisitos e Instalación
 
@@ -137,13 +104,12 @@ pnpm build     # Genera el build de producción
 
 ```
 
-## Seguridad en Base de Datos
+## Seguridad en Base de Datos (Implementado)
 
-La aplicación nunca confía ciegamente en el cliente (Zero Trust). Toda la lógica crítica de autorización y auditoría reside en la base de datos de Supabase:
-
-* **Protección de Datos (RLS):** Los operarios solo pueden leer, insertar y actualizar (para idempotencia de sync) sus propios registros pendientes mediante `WITH CHECK (trabajador_id = auth.uid())`.
-* **Elevación de Privilegios:** Bloqueada. La UI se adapta al rol, pero las operaciones se validan con una función segura `get_user_rol()` directamente en el token JWT y PostgreSQL.
-* **Validación Temporal y Financiera:** Los registros capturan el precio exacto en el momento de la confección (`precio_aplicado`) para evitar mutaciones retroactivas, y los tiempos de los turnos son auditados por Triggers que detectan alteraciones en el reloj del OS del cliente.
+- **RLS:** `perfiles`: lectura global, update solo `id=auth.uid()`, admin all. `prendas/operaciones/colores`: select true, admin all. `registros_produccion`: select `trabajador_id=auth.uid() OR admin`, insert `trabajador_id=auth.uid()`, update por upsert idempotente. `turnos`: select `trabajador_id=auth.uid() OR admin`, all para dueño.
+- **Triggers:** `validar_integridad_turno` audita tiempo, `validar_precio_produccion` garantiza `precio_aplicado`.
+- **Views:** `security_invoker=true` para que RLS aplique.
+- **No service_role en frontend.**
 
 ## Documentación Técnica
 
