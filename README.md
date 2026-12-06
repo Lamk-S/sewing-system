@@ -1,73 +1,106 @@
 # LamkSew: Sistema de Producción y Destajo Offline-First
 
-Un PWA para talleres de confección que **nunca pierde un bulto**. Diseñado para operar con conectividad intermitente o nula. Los operarios registran producción contra IndexedDB (Dexie) y sincronizan a Supabase con idempotencia garantizada por `local_id`.
+Un sistema web progresivo (PWA) diseñado para la gestión de producción, control de asistencia y liquidación de pagos a destajo en la industria de la confección. Construido para operar en entornos industriales con **conectividad intermitente o nula**, garantizando que los operarios nunca pierdan un registro de producción.
 
-[Estado: Producción](https://img.shields.io/badge/Estado-Producción-blue)
-[Arquitectura: Offline First](https://img.shields.io/badge/Arquitectura-Offline_First-emerald)
-[Stack: React 19 + Vite + Supabase](https://img.shields.io/badge/Stack-React_19_|_Vite_|_Supabase-646CFF)
-[CI Pipeline](https://github.com/Lamk-S/sewing-system/actions/workflows/ci.yml/badge.svg)
-[CodeQL](https://github.com/Lamk-S/sewing-system/actions/workflows/codeql.yml/badge.svg)
+![Estado: Production Ready](https://img.shields.io/badge/Estado-Production_Ready-047857)
+![Arquitectura: Offline First](https://img.shields.io/badge/Arquitectura-Offline_First-1E3A5F)
+![Stack: React 19 + Supabase](https://img.shields.io/badge/Stack-React_19_|_Vite_|_Supabase-646CFF)
+![CI Pipeline](https://github.com/Lamk-S/sewing-system/actions/workflows/ci.yml/badge.svg)
 
 ![LamkSew Admin Dashboard](./docs/images/3-admin-dashboard.png)
 
-## Problema y Solución
+## El Problema y la Solución
 
-**Problema:** El pago a destajo por operación (ej. Cerrar Costados $0.12) se pierde cuando el WiFi del taller falla. Sistemas cloud puros bloquean el registro. Papel genera doble pago y pérdida.
+**El Contexto:** En los talleres de confección textil, la remuneración a operarios se realiza comúnmente "a destajo" (por operación completada). La cobertura Wi-Fi en planta suele ser inestable, y depender de registros en papel o sistemas exclusivamente en la nube genera cuellos de botella, errores de cálculo y pérdida de trazabilidad.
 
-**Solución LamkSew:**
-1. **Offline-First real:** `RegistroTrabajador.tsx` y `TurnoManager.tsx` escriben en Dexie con `sync_status='pending'` y `local_id=UUIDv4`.
-2. **Lectura reactiva:** `useLiveQuery` muestra historial instantáneo sin red.
-3. **Sync resiliente:** `useSyncCatalogs.ts` detecta `window.online`, hace `upsert(..., onConflict: 'local_id')` bulk y fallback uno-a-uno si falla. Si reconecta tras perder el ACK, no duplica.
-4. **Anti-fraude DB:** Trigger `validar_integridad_turno()` calcula `total_horas` server-side, marca `es_anomalo` si >14h, <0 o `hora_fin` en futuro +30min. Trigger `validar_precio_produccion()` congela `precio_aplicado` desde `operaciones.precio_fijo`, bloqueando manipulación retroactiva.
+**La Solución:** LamkSew es una PWA con persistencia local prioritaria. Los operarios inician su jornada y registran bultos (piezas, operaciones, colores, tallas y lotes) directamente en IndexedDB con retroalimentación instantánea. Cuando el dispositivo recupera conectividad, el motor de sincronización envía los registros pendientes a Supabase de forma idempotente.
 
-## Características Validadas en Código
+## Características Principales
 
-- **Operario 100% offline:** Prendas/Operaciones/Colores filtradas por `activo=true` desde Dexie v5 (`[id+activo]`, `[prenda_id+activo]`). Registro con validación de `cantidad>0`, `operacionId`, `colorId`, turno obsoleto.
-- **Turnos:** Inicia con `fecha = America/Lima` vía `getLocalDateString()`, calcula `elapsed` en vivo con `setInterval(1s)` y `formatElapsed()`. Alerta de turno desfasado.
-- **Dashboard Trabajador:** `Dashboard.tsx` calcula `ganadoHoy`, `tarifa $/h`, evolución Lunes-Sábado con `obtenerInicioSemana()`, usando `precio_aplicado`.
-- **Admin:** `AdminDashboard.tsx` con LIMIT 5000, filtros por rango y operario, Centro de Alertas (turnos abiertos antiguos, anomalos, registros sin turno, precio cero), Ranking y Eficiencia, tabs persistidos con `usePersistentTab`. Export a Excel con 2 hojas (Resumen + Detalle) y PDF con `jspdf-autotable`.
-- **Catálogos:** `useAdmin` envuelve `useCrud` (React Query `staleTime: 2min`, `refetchOnWindowFocus:false`, toasts). Soft-delete vía `activo`.
-- **PWA:** `vite-plugin-pwa` con cache de assets.
+- **100% Offline-First (Operarios):** Registro táctil rápido de bultos, control de turnos en tiempo real y lectura de catálogos sin conexión a internet.
+- **Sincronización Resiliente e Idempotente:** Identificadores únicos locales (`local_id` UUIDv4) para evitar duplicidad durante los *upserts* asíncronos hacia PostgreSQL.
+- **Inmutabilidad Financiera y Anti-Fraude:** Congelamiento del precio unitario al momento del registro (`precio_aplicado`) para evitar alteraciones retroactivas en planilla, junto con validaciones temporales en PostgreSQL contra manipulación del reloj del dispositivo (*Time Spoofing*).
+- **Centro de Alertas Operativas (Admin):** Detección automática de turnos abiertos de días anteriores, jornadas con duración anómala (>12h), producción registrada sin asistencia y operaciones sin tarifa asignada.
+- **Liquidación y Reportes Contables:** Panel gerencial con filtros combinables por período, operario, prenda y lote, con exportación dinámica bajo demanda a **Excel estructurado** (`Resumen Liquidación` + `Detalle Producción`) y **PDF**.
+- **PWA Instalable:** Caché de activos estáticos y fuentes locales para arranque inmediato en tablets y móviles de taller.
+- **Seguridad Zero Trust (RBAC + RLS):** Políticas *Row Level Security* en PostgreSQL que restringen lectura y escritura según el rol autenticado.
 
-## Arquitectura y Flujo
+
+## Arquitectura y Flujo de Datos
+
+El sistema separa estrictamente el flujo transaccional local del operario frente al flujo analítico en tiempo real del administrador.
 
 ```mermaid
 flowchart TD
-    subgraph Client [PWA - React 19]
-        UI[Pages: Login, Registro, Turno, Historial, Dashboard]
-        ADMIN[Admin: Dashboard, HistorialGlobal, Prendas/Operaciones/Colores]
-        HOOKS[useSyncCatalogs + useAdmin + usePersistentTab + useLiveQuery]
-        DEXIE[(Dexie SewingDB v5)]
-        QC[TanStack Query Client]
-    end
-    subgraph Backend [Supabase]
-        AUTH[Auth JWT]
-        API[PostgREST]
-        DB[(Postgres + RLS + Triggers)]
+    subgraph Frontend [Aplicación Cliente - PWA]
+        UI[React 19 Components]
+        AUTH[Supabase Auth]
+        DEXIE[(Dexie.js / IndexedDB)]
+        QUERY[TanStack Query v5]
     end
 
-    UI --> HOOKS
-    HOOKS --> DEXIE
-    DEXIE -- on online -> upsert local_id --> API
-    API --> DB
-    ADMIN --> QC --> API
-    HOOKS -- Sync Down activo=true --> DEXIE
+    subgraph Backend [Supabase]
+        SUPA_API[API REST / Auth]
+        DB[(PostgreSQL con RLS)]
+    end
+
+    UI --> AUTH
+    AUTH <--> SUPA_API
+
+    %% Flujo Operario (Offline-First)
+    UI -- "Escritura (Offline/Online)" --> DEXIE
+    UI -- "Lectura Reactiva (useLiveQuery)" --> DEXIE
+    DEXIE -- "Sync Background (Upsert)" --> SUPA_API
+
+    %% Flujo Admin (Online)
+    UI -- "Lectura Analítica (Dashboard/Historial)" --> QUERY
+    QUERY -- "Fetch Cacheado" --> SUPA_API
+
+    SUPA_API <--> DB
+
 ```
 
-### Mecánica Offline-First (Código Real)
+### Mecánica Offline-First
 
-1. **Sync Down:** `useSyncCatalogs.triggerSync()` descarga `prendas/operaciones/colores` donde `activo=true`, transacción `db.transaction('rw', ...) clear + bulkPut`.
-2. **Write Local:** `db.registros_produccion.add({local_id: crypto.randomUUID(), sync_status:'pending', precio_aplicado: operacion.precio_fijo})`.
-3. **Sync Up:** Lee `where('sync_status').equals('pending')`, `upsert(payload, {onConflict:'local_id'})`, `bulkUpdate` a `synced`. Toast de items subidos.
-4. **Seguridad:** Views `v_resumen_diario`, `v_ranking_trabajadores` con `security_invoker=true`.
+1. **Sync Down (Catálogos):** Con conexión activa, el cliente sincroniza Prendas, Operaciones y Colores en IndexedDB mediante transacciones atómicas `rw` en Dexie.
+2. **Escritura Local:** El operario registra su bulto con `local_id` (UUIDv4), tarifa congelada (`precio_aplicado`) y estado `sync_status = 'pending'`.
+3. **Sync Up (Sincronización):** Al detectar conectividad (`online`), el trabajador de sincronización agrupa los registros pendientes y ejecuta `upsert` en Supabase usando `onConflict: 'local_id'`, marcando los registros confirmados como `'synced'`.
 
-## Stack Técnico Real
+## Stack Tecnológico
 
-**Frontend:** React 19, TS 5, Vite 6, React Router, Dexie 4 + dexie-react-hooks, TanStack Query v5 (retry:1, stale 2min), Tailwind v4, Radix UI, Lucide, Sonner toasts, `exceljs` + `file-saver` + `jspdf` (dynamic import), `date: America/Lima`.
+**Frontend & Estado:**
 
-**Backend:** Supabase (Postgres), `rol_usuario` enum, RLS, `get_user_rol()` SECURITY DEFINER, triggers `tr_validar_turno` y `tr_validar_precio_produccion`.
+* [React 19](https://react.dev/) + [TypeScript 5.9](https://www.typescriptlang.org/) + [Vite](https://vitejs.dev/)
+* [Dexie.js](https://dexie.org/) (Persistencia reactiva sobre IndexedDB)
+* [TanStack Query v5](https://tanstack.com/query/latest) (Gestión de caché y consultas analíticas del panel administrador)
+* [Vite PWA](https://vite-pwa-org.netlify.app/) (Service Worker y manifiesto instalable)
 
-**Testing & CI:** Vitest + RTL + `fake-indexeddb/auto`, `crypto.randomUUID` mock, Supabase mock, `renderWithProviders` (QueryClient retry:false). GitHub Actions `ci.yml` (pnpm 9, Node 22, VITE_SUPABASE_URL/ANON_KEY mock, typecheck, lint, test, build). CodeQL semanal lunes 02:30 UTC. Dependabot npm semanal minor+patch.
+**UI, Accesibilidad & Reportes:**
+
+* [Tailwind CSS v4](https://tailwindcss.com/)
+* Componentes accesibles basados en [Radix UI](https://www.radix-ui.com/) y [Lucide Icons](https://lucide.dev/)
+* Exportación con carga dinámica (`import()`) mediante `exceljs`, `jspdf` y `file-saver`
+
+**Backend (BaaS):**
+
+* [Supabase](https://supabase.com/) (PostgreSQL + Auth JWT)
+* Políticas RLS (*Row Level Security*), Triggers de validación temporal y vistas SQL con `security_invoker = true`
+
+**Testing & CI/CD:**
+
+* [Vitest](https://vitest.dev/) + React Testing Library + `fake-indexeddb`
+* [Playwright](https://playwright.dev/) (Pruebas End-to-End con simulación de modo offline)
+* GitHub Actions (Pipeline CI/CD automatizado)
+
+## Integración Continua (CI) y Calidad
+
+Cada Push o Pull Request hacia `main` pasa por un *Quality Gate* automatizado que valida:
+
+1. **Typechecking (`pnpm typecheck`):** Verificación estricta de tipos en modo `strict` contra el esquema tipado de Supabase.
+2. **Análisis Estático (`pnpm lint`):** Validación de reglas de ESLint y React Hooks.
+3. **Pruebas Unitarias y de Integración (`pnpm test:run`):** Verificación de reglas de negocio, cálculos de destajo y mutaciones offline en IndexedDB.
+4. **Build de Producción (`pnpm build`):** Empaquetado optimizado con división de código y generación del Service Worker.
+5. **Pruebas End-to-End (`pnpm test:e2e`):** Validación de flujos completos de operario y administrador con Playwright.
 
 ## Requisitos e Instalación
 
@@ -104,36 +137,34 @@ pnpm build     # Genera el build de producción
 
 ```
 
-## Seguridad en Base de Datos (Implementado)
+## Seguridad en Base de Datos
 
-- **RLS:** `perfiles`: lectura global, update solo `id=auth.uid()`, admin all. `prendas/operaciones/colores`: select true, admin all. `registros_produccion`: select `trabajador_id=auth.uid() OR admin`, insert `trabajador_id=auth.uid()`, update por upsert idempotente. `turnos`: select `trabajador_id=auth.uid() OR admin`, all para dueño.
-- **Triggers:** `validar_integridad_turno` audita tiempo, `validar_precio_produccion` garantiza `precio_aplicado`.
-- **Views:** `security_invoker=true` para que RLS aplique.
-- **No service_role en frontend.**
+La aplicación aplica el principio de *Zero Trust* en el cliente. Toda autorización y auditoría crítica se ejecuta en PostgreSQL:
+
+* **Aislamiento por Usuario (RLS):** Los operarios solo pueden leer, insertar y actualizar sus propios turnos y registros pendientes (`trabajador_id = auth.uid()`).
+* **Control de Roles:** Las mutaciones sobre catálogos (`prendas`, `operaciones`, `colores`) están restringidas mediante la función `get_user_rol() = 'admin'`.
+* **Integridad de Planilla:** Cada registro almacena el `precio_aplicado` vigente en el instante de su creación, protegiendo las liquidaciones históricas ante actualizaciones futuras de tarifas.
 
 ## Documentación Técnica
 
 Para entender el diseño y las decisiones arquitectónicas del sistema, consulta la documentación interna:
 
-* [Arquitectura del Sistema](./docs/architecture.md): Capas, flujos de datos y roles.
-* [Arquitectura Offline-First](./docs/offline-first.md): Qué funciona sin internet y cómo reacciona la aplicación.
-* [Sincronización de Datos](./docs/sync.md): Mecanismo de resolución de conflictos, idempotencia (`local_id`) y casos límite.
-* [Seguridad y Auth](./docs/security.md): RLS, modelo de amenazas y protección de datos.
-* [ADRs (Decisiones Arquitectónicas)](./docs/decisions): Justificaciones de ingeniería (ej. por qué IndexedDB vs Zustand).
+* [Arquitectura del Sistema](./docs/architecture.md): Capas, flujos de datos y separación de roles.
+* [Arquitectura Offline-First](./docs/offline-first.md): Capacidades sin red y almacenamiento local.
+* [Sincronización de Datos](./docs/sync.md): Idempotencia (`local_id`), resolución de conflictos y manejo de fallos.
+* [Seguridad y Auth](./docs/security.md): Modelo de amenazas, RLS y protección de datos.
+* [ADRs (Decisiones Arquitectónicas)](./docs/decisions): Arquitectura para entorno público efímero.
 
-## Roadmap y Estado del Proyecto
+## Roadmap
 
-El proyecto es totalmente funcional para los flujos principales, pero sigue evolucionando. Consulta nuestro [ROADMAP.md](./ROADMAP.md) para ver el progreso detallado, incluyendo implementaciones futuras como Testing E2E con Playwright y el despliegue de una Live Demo automatizada.
+Consulta [ROADMAP.md](./ROADMAP.md) para revisar los hitos completados y las evoluciones planificadas.
 
-## Contribución y Open Source
+## Contribución y Licencia
 
-Este proyecto es Open Source. Si deseas contribuir (reportar bugs, sugerir funcionalidades o mejorar el código), por favor lee nuestra [Guía de Contribución](./CONTRIBUTING.md) y nuestro [Código de Conducta](./CODE_OF_CONDUCT.md).
+Las contribuciones son bienvenidas siguiendo la [Guía de Contribución](./CONTRIBUTING.md) y el [Código de Conducta](./CODE_OF_CONDUCT.md). Todo cambio debe preservar la compatibilidad con el flujo **Offline-First**.
 
-**Recuerda:** Cualquier PR que afecte flujos de trabajo debe mantener compatibilidad estricta con el entorno **Offline-First**.
 
-## Licencia
-
-Este proyecto está distribuido bajo la licencia MIT. Consulta el archivo [LICENSE](./LICENSE) para más información.
+Distribuido bajo licencia MIT. Consulta [LICENSE](./LICENSE) para más detalles.
 
 ---
 
