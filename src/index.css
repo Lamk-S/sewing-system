@@ -61,19 +61,32 @@ html {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
+
 body {
   margin: 0;
   @apply bg-background text-foreground;
   font-family: var(--font-sans);
 }
+
 .font-mono, code, kbd, samp, pre {
   font-family: var(--font-mono);
 }
+
 ::selection {
-  @apply bg-primary/20 text-primary;
+  background-color: #E1E9F3;
+  color: #0F172A;
 }
+
+.surface-dark ::selection,
+.surface-dark::selection {
+  background-color: #E3B23C;
+  color: #0F2238;
+}
+
 @layer base {
-  * { @apply border-border; }
+  * {
+    @apply border-border;
+  }
   *:focus-visible {
     @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
   }
@@ -81,6 +94,7 @@ body {
     @apply focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
   }
 }
+
 @layer utilities {
   .scrollbar-hide::-webkit-scrollbar { display: none; }
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
@@ -88,6 +102,7 @@ body {
   .scrollbar-thin::-webkit-scrollbar-thumb { @apply bg-slate-200 rounded-full; }
   .scrollbar-thin::-webkit-scrollbar-thumb:hover { @apply bg-slate-300; }
 }
+
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 10px; border: 2px solid var(--background); }
