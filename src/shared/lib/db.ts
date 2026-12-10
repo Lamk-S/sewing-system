@@ -1,28 +1,67 @@
-import Dexie, { type Table } from 'dexie'
-import type { Database } from '../../types/supabase'
+import Dexie, { type Table } from 'dexie';
 
-type PrendaRow = Database['public']['Tables']['prendas']['Row']
-type OperacionRow = Database['public']['Tables']['operaciones']['Row']
-type ColorRow = Database['public']['Tables']['colores']['Row']
-type RegistroProduccionInsert = Database['public']['Tables']['registros_produccion']['Insert']
-type TurnoInsert = Database['public']['Tables']['turnos']['Insert']
+export type SyncStatus = 'pending' | 'sending' | 'synced' | 'error';
+export type TurnoEstado = 'abierto' | 'cerrado';
 
-export type RegistroProduccionLocal = RegistroProduccionInsert & { id?: number; sync_status: 'pending' | 'synced' }
-export type TurnoLocal = TurnoInsert & { id?: number; sync_status: 'pending' | 'synced' }
+export interface RegistroLocal {
+  local_id: string;
+  trabajador_id?: string;
+  operacion_id: number;
+  color_id: number;
+  cantidad: number;
+  talla: string;
+  lote: string;
+  precio_aplicado: number;
+  fecha_trabajo: string;
+  created_at: string;
+  sync_status: SyncStatus;
+  prenda_nombre?: string;
+  operacion_nombre?: string;
+  color_nombre?: string;
+  color_hex?: string | null;
+}
 
-class SewingDB extends Dexie {
-  prendas!: Table<PrendaRow>
-  operaciones!: Table<OperacionRow>
-  colores!: Table<ColorRow>
-  registros_produccion!: Table<RegistroProduccionLocal>
-  turnos!: Table<TurnoLocal>
+export interface TurnoLocal {
+  local_id: string;
+  trabajador_id?: string;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin?: string;
+  total_horas?: number;
+  estado: TurnoEstado;
+  sync_status: SyncStatus;
+}
+
+export interface CatalogItem {
+  id: number;
+  nombre: string;
+  codigo?: string | null;
+  codigo_hex?: string | null;
+  prenda_id?: number | null;
+  precio_fijo?: number | null;
+  tiempo_estimado_minutos?: number | null;
+  activo: boolean | null;
+  creado_en?: string | null;
+  server_sync?: boolean;
+}
+
+class LamkSewDB extends Dexie {
+  registros_produccion!: Table<RegistroLocal, string>;
+  turnos!: Table<TurnoLocal, string>;
+  prendas!: Table<CatalogItem, number>;
+  operaciones!: Table<CatalogItem, number>;
+  colores!: Table<CatalogItem, number>;
+
   constructor() {
-    super('SewingDB')
-    this.version(1).stores({ prendas: 'id, codigo', operaciones: 'id, prenda_id', colores: 'id, nombre', registros_produccion: '++id, trabajador_id, fecha_trabajo', turnos: '++id, trabajador_id, fecha' })
-    this.version(2).stores({ prendas: 'id, codigo', operaciones: 'id, prenda_id', colores: 'id, nombre', registros_produccion: '++id, local_id, trabajador_id, fecha_trabajo, sync_status', turnos: '++id, local_id, trabajador_id, fecha, estado, sync_status' })
-    this.version(3).stores({ prendas: 'id, codigo', operaciones: 'id, prenda_id', colores: 'id, nombre', registros_produccion: '++id, local_id, trabajador_id, fecha_trabajo, sync_status', turnos: '++id, local_id, trabajador_id, fecha, estado, sync_status' })
-    this.version(4).stores({ prendas: 'id, codigo', operaciones: 'id, prenda_id', colores: 'id, nombre', registros_produccion: '++id, &local_id, trabajador_id, fecha_trabajo, sync_status', turnos: '++id, &local_id, trabajador_id, fecha, estado, sync_status' })
-    this.version(5).stores({ prendas: 'id, &codigo, activo, [id+activo]', operaciones: 'id, prenda_id, activo, [id+activo], [id+prenda_id+activo], [prenda_id+activo]', colores: 'id, nombre, activo, [id+activo]', registros_produccion: '++id, &local_id, trabajador_id, fecha_trabajo, sync_status, operacion_id, color_id', turnos: '++id, &local_id, trabajador_id, fecha, estado, sync_status' })
+    super('SewingDB');
+    this.version(1).stores({
+      registros_produccion: 'local_id, trabajador_id, fecha_trabajo, sync_status, created_at',
+      turnos: 'local_id, trabajador_id, fecha, estado, sync_status',
+      prendas: 'id, codigo, activo',
+      operaciones: 'id, prenda_id, activo',
+      colores: 'id, activo',
+    });
   }
 }
-export const db = new SewingDB()
+
+export const db = new LamkSewDB();

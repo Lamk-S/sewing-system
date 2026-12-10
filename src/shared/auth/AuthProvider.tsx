@@ -1,86 +1,60 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import type { Session, User } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
+/* eslint-disable react-refresh/only-export-components */
+import { useEffect, useState, type ReactNode } from 'react';
+import { supabase } from '../lib/supabase';
+import { AuthContext, type Perfil } from './auth-context';
 
-type AuthContextType = { session: Session | null; isAdmin: boolean; isAuthLoading: boolean; signOut: () => Promise<void> }
-const AuthContext = createContext<AuthContextType>({ session: null, isAdmin: false, isAuthLoading: true, signOut: async () => {} })
-const ROLE_CACHE_PREFIX = 'lamksew_role_'
+export { useAuth } from './useAuth';
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null)
-  const [isAdmin, setIsAdmin] = useState<boolean>(false)
-  const [isAuthLoading, setIsAuthLoading] = useState(true)
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<AuthContextType['session']>(null);
+  const [user, setUser] = useState<AuthContextType['user']>(null);
+  const [profile, setProfile] = useState<Perfil | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   useEffect(() => {
-    let mounted = true
-    const fetchAndCacheRole = async (user: User) => {
-      const cacheKey = `${ROLE_CACHE_PREFIX}${user.id}`
-      if (!navigator.onLine) {
-        const cached = localStorage.getItem(cacheKey)
-        return cached === 'admin'
-      }
-      try {
-        const { data, error } = await supabase.from('perfiles').select('rol').eq('id', user.id).single()
-        if (!error && data) {
-          const isUserAdmin = data.rol === 'admin'
-          localStorage.setItem(cacheKey, isUserAdmin ? 'admin' : 'trabajador')
-          return isUserAdmin
+    const init = async () => {
+      const { data } = await supabase.auth.getSession();
+      setSession(data.session ?? null);
+      setUser(data.session?.user ?? null);
+      if (data.session?.user) {
+        const { data: perfil } = await supabase.from('perfiles').select('*').eq('id', data.session.user.id).maybeSingle();
+        if (perfil) {
+          setProfile(perfil as Perfil);
         }
-      } catch (err) {
-        console.error('Error fetching role:', err)
       }
-      const cached = localStorage.getItem(cacheKey)
-      if (cached === 'admin') return true
-      if (cached === 'trabajador') return false
-      return cached === 'true'
-    }
+      setIsAuthLoading(false);
+    };
+    void init();
 
-    const initAuth = async () => {
-      try {
-        const { data: { session: currentSession } } = await supabase.auth.getSession()
-        if (mounted) {
-          setSession(currentSession)
-          if (currentSession) {
-            const adminStatus = await fetchAndCacheRole(currentSession.user)
-            setIsAdmin(adminStatus)
-          }
-        }
-      } finally {
-        if (mounted) setIsAuthLoading(false)
+    const { data: listener } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+      setSession(newSession);
+      setUser(newSession?.user ?? null);
+      if (newSession?.user) {
+        const { data: perfil } = await supabase.from('perfiles').select('*').eq('id', newSession.user.id).maybeSingle();
+        setProfile((perfil as Perfil) ?? null);
+      } else {
+        setProfile(null);
       }
-    }
-    initAuth()
+    });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, newSession) => {
-      if (!mounted) return
-      setSession(newSession)
-      if (event === 'SIGNED_OUT') {
-        try {
-          const keys = Object.keys(localStorage)
-          keys.forEach(k => {
-            if (k.startsWith(ROLE_CACHE_PREFIX)) localStorage.removeItem(k)
-          })
-        } catch (err) {
-          console.warn('No se pudo limpiar cache local', err)
-        }
-        setIsAdmin(false)
-      } else if (newSession && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
-        if (event === 'SIGNED_IN') setIsAuthLoading(true)
-        const adminStatus = await fetchAndCacheRole(newSession.user)
-        if (mounted) setIsAdmin(adminStatus)
-        if (event === 'SIGNED_IN' && mounted) setIsAuthLoading(false)
-      }
-    })
     return () => {
-      mounted = false
-      subscription.unsubscribe()
-    }
-  }, [])
+      listener.subscription.unsubscribe();
+    };
+  }, []);
 
-  const signOut = async () => {
-    await supabase.auth.signOut()
-  }
-  return <AuthContext.Provider value={{ session, isAdmin, isAuthLoading, signOut }}>{children}</AuthContext.Provider>
+  const isAdmin = profile?.rol === 'admin';
+
+  return (
+    <AuthContext.Provider value={{ session, user, profile, isAdmin, isAuthLoading }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
-// eslint-disable-next-line react-refresh/only-export-components
-export const useAuth = () => useContext(AuthContext)
+
+type AuthContextType = {
+  session: import('@supabase/supabase-js').Session | null;
+  user: import('@supabase/supabase-js').User | null;
+  profile: Perfil | null;
+  isAdmin: boolean;
+  isAuthLoading: boolean;
+};

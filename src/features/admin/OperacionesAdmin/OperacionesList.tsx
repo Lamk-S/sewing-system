@@ -1,228 +1,138 @@
-import { useState, useMemo } from 'react'
-import { useAdmin } from '../../../shared/hooks/useAdmin'
-import { DataTable, type ColumnDef } from '../../../shared/components/ui/DataTable'
-import { OperacionForm } from './OperacionForm'
-import { ConfirmDialog } from '../../../shared/components/ui/ConfirmDialog'
-import { Plus, Edit, Power, PowerOff, Search, Filter, Scissors, Shirt } from 'lucide-react'
-import { Badge } from '../../../shared/components/ui/badge'
-import type { Database } from '../../../types/supabase'
+import { useState } from 'react';
+import { AdminTable, AdminTableRow, AdminTableCell } from '../../../shared/components/ui/AdminTable';
 
-type Operacion = Database['public']['Tables']['operaciones']['Row']
-type PrendaRow = Database['public']['Tables']['prendas']['Row']
-type EstadoFiltro = 'todos' | 'activos' | 'inactivos'
+interface Operacion {
+  id: number;
+  nombre: string;
+  precio: number;
+  minutos: number;
+  ppm: number;
+  estado: 'Activa' | 'Inactiva';
+}
 
-export default function OperacionesList() {
-  const { operaciones, prendas, updateOperacion } = useAdmin()
-  const [editing, setEditing] = useState<Operacion | null>(null)
-  const [showForm, setShowForm] = useState(false)
-  const [confirm, setConfirm] = useState<{ open: boolean; op: Operacion | null }>({ open: false, op: null })
-  const [isToggling, setIsToggling] = useState(false)
-  const [filtroPrenda, setFiltroPrenda] = useState<string>('todas')
-  const [filtroEstado, setFiltroEstado] = useState<EstadoFiltro>('todos')
-  const [search, setSearch] = useState<string>('')
+interface Prenda {
+  codigo: string;
+  nombre: string;
+  count: number;
+  hasOps: boolean;
+}
 
-  const filtered = useMemo(() => {
-    let list: Operacion[] = [...operaciones]
-    if (filtroPrenda !== 'todas') {
-      list = list.filter((o) => String(o.prenda_id) === filtroPrenda)
-    }
-    if (filtroEstado === 'activos') list = list.filter((o) => o.activo)
-    if (filtroEstado === 'inactivos') list = list.filter((o) => !o.activo)
-    if (search) {
-      const s = search.toLowerCase()
-      list = list.filter((o) => o.nombre.toLowerCase().includes(s))
-    }
-    return list
-  }, [operaciones, filtroPrenda, filtroEstado, search])
+interface Props {
+  prendas: Prenda[];
+  operaciones: Operacion[];
+  selectedPrenda: string;
+  onSelectPrenda: (codigo: string) => void;
+  onEdit: (id: number) => void;
+  onToggle: (id: number) => void;
+  onNew: () => void;
+}
 
-  const handleToggle = (op: Operacion) => setConfirm({ open: true, op })
-  const handleConfirm = async () => {
-    if (!confirm.op) return
-    setIsToggling(true)
-    try {
-      await updateOperacion({ id: confirm.op.id, updates: { activo: !confirm.op.activo } })
-      setConfirm({ open: false, op: null })
-    } finally {
-      setIsToggling(false)
-    }
-  }
+export function OperacionesList({ prendas, operaciones, selectedPrenda, onSelectPrenda, onEdit, onToggle, onNew }: Props) {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editPrecio, setEditPrecio] = useState('');
+  const [editMin, setEditMin] = useState('');
 
-  const columns: ColumnDef<Operacion>[] = [
-    {
-      header: 'Operación',
-      accessorKey: 'nombre',
-      cell: (op) => (
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
-            <Scissors size={14} className="text-slate-600" />
-          </div>
-          <span className={`font-medium text-[13px] ${op.activo ? 'text-slate-900' : 'text-slate-400 line-through'}`}>{op.nombre}</span>
-        </div>
-      ),
-    },
-    {
-      header: 'Prenda',
-      accessorKey: 'prenda_id',
-      cell: (op) => {
-        const prendaEncontrada = (prendas as PrendaRow[]).find((x) => x.id === op.prenda_id)
-        return prendaEncontrada ? (
-          <span className="text-slate-700 font-medium text-[12px] flex items-center gap-1.5">
-            <span className="font-mono text-[11px] bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-full">{prendaEncontrada.codigo}</span>
-            {prendaEncontrada.nombre}
-          </span>
-        ) : (
-          <span className="italic text-slate-400 text-[12px]">Sin asignar</span>
-        )
-      },
-    },
-    {
-      header: 'Tarifa',
-      accessorKey: 'precio_fijo',
-      cell: (op) => (
-        <span className="font-bold text-emerald-700 font-mono text-[13px] bg-emerald-50 border border-emerald-100 px-2.5 py-1 rounded-full">
-          ${Number(op.precio_fijo).toFixed(2)}
-        </span>
-      ),
-    },
-    {
-      header: 'Tiempo',
-      accessorKey: 'tiempo_estimado_minutos',
-      cell: (op) =>
-        op.tiempo_estimado_minutos ? (
-          <span className="text-[12px] text-slate-600 bg-slate-50 border border-slate-200 px-2 py-1 rounded-full">
-            {op.tiempo_estimado_minutos} min
-          </span>
-        ) : (
-          <span className="text-slate-400 text-[12px]">-</span>
-        ),
-    },
-    {
-      header: 'Estado',
-      accessorKey: 'activo',
-      cell: (op) => (
-        <Badge className={`${op.activo ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'} border text-[11px] font-medium`}>
-          {op.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      header: 'Acciones',
-      accessorKey: 'id',
-      sortable: false,
-      cell: (op) => (
-        <div className="flex gap-1">
-          <button
-            onClick={() => {
-              setEditing(op)
-              setShowForm(true)
-            }}
-            className="min-h-10 min-w-10 p-2 text-slate-600 hover:text-[#1E3A5F] hover:bg-slate-50 rounded-lg border border-transparent hover:border-slate-200 transition-colors"
-            aria-label={`Editar ${op.nombre}`}
-          >
-            <Edit size={16} />
-          </button>
-          <button
-            onClick={() => handleToggle(op)}
-            className={`min-h-10 min-w-10 p-2 rounded-lg border transition-colors ${op.activo ? 'text-amber-600 hover:bg-amber-50 hover:border-amber-200 border-transparent' : 'text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200 border-transparent'}`}
-            aria-label={op.activo ? 'Desactivar' : 'Activar'}
-          >
-            {op.activo ? <PowerOff size={16} /> : <Power size={16} />}
-          </button>
-        </div>
-      ),
-    },
-  ]
+  const selected = prendas.find((p) => p.codigo === selectedPrenda);
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-        <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1">
-            <div className="flex flex-col gap-1.5 min-w-0">
-              <label htmlFor="filtroPrendaOperacion" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
-                <Shirt size={11} />
-                Filtrar por prenda
-              </label>
-              <select
-                id="filtroPrendaOperacion"
-                value={filtroPrenda}
-                onChange={(e) => setFiltroPrenda(e.target.value)}
-                className="min-h-11 w-full border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none"
-              >
-                <option value="todas">Todas las prendas</option>
-                {(prendas as PrendaRow[]).map((prenda) => (
-                  <option key={prenda.id} value={String(prenda.id)}>
-                    {prenda.codigo} - {prenda.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-[28px] font-semibold tracking-tight">Operaciones</h1>
+          <p className="text-[13px] text-[#475569] mt-1">Cada operación pertenece a una prenda y tiene un precio fijo por pieza.</p>
+        </div>
+        <button onClick={onNew} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold hover:bg-[#2B4F7E]">+ Nueva operación</button>
+      </div>
 
-            <div className="flex flex-col gap-1.5 min-w-0">
-              <label htmlFor="filtroEstadoOp" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
-                <Filter size={11} />
-                Estado
-              </label>
-              <select
-                id="filtroEstadoOp"
-                value={filtroEstado}
-                onChange={(e) => setFiltroEstado(e.target.value as EstadoFiltro)}
-                className="min-h-11 w-full border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none"
+      <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6">
+        <div>
+          <h2 className="text-[13px] font-bold mb-2">Prenda</h2>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white divide-y divide-[#E2E8F0] overflow-hidden">
+            {prendas.map((p) => (
+              <button
+                key={p.codigo}
+                onClick={() => onSelectPrenda(p.codigo)}
+                className={`w-full text-left px-4 py-3 flex items-start justify-between gap-2 hover:bg-[#F8FAFC] ${selectedPrenda === p.codigo ? 'bg-[#E1E9F3]' : ''}`}
               >
-                <option value="todos">Todos</option>
-                <option value="activos">Activos</option>
-                <option value="inactivos">Inactivos</option>
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-1.5 min-w-0">
-              <label htmlFor="searchOp" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
-                <Search size={11} />
-                Buscar
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="searchOp"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Nombre operación"
-                  className="min-h-11 flex-1 min-w-0 border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none placeholder:text-slate-400"
-                />
-                <Badge variant="secondary" className="min-h-11 flex items-center px-3.5 rounded-full border border-slate-200 bg-slate-50 text-[12px] font-medium shrink-0">
-                  {filtered.length} resultados
-                </Badge>
-              </div>
-            </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-mono text-[#5A6478]">{p.codigo}</p>
+                  <p className="text-[13px] font-medium leading-tight text-[#0F172A] truncate">{p.nombre}</p>
+                </div>
+                <div className="shrink-0 flex items-center gap-2">
+                  {!p.hasOps && <span className="text-[10px] px-1.5 py-0.5 rounded border border-dashed border-[#B45309] bg-[#FFFBEB] text-[#78350F]">Sin operaciones</span>}
+                  <span className="text-[12px] font-mono text-[#5A6478]">{p.count}</span>
+                </div>
+              </button>
+            ))}
           </div>
+        </div>
 
-          <button
-            onClick={() => {
-              setEditing(null)
-              setShowForm(true)
-            }}
-            className="min-h-11 bg-[#1E3A5F] hover:bg-[#1E3A5F]/90 text-white px-5 rounded-lg text-[13px] font-semibold flex items-center gap-2 shadow-sm transition-colors self-start xl:self-auto whitespace-nowrap"
-          >
-            <Plus size={16} />
-            Nueva Operación
-          </button>
+        <div>
+          {selected && (
+            <>
+              <div className="flex items-center justify-between border-b-2 border-[#0F172A] pb-2 mb-3">
+                <h3 className="text-[14px] font-semibold">{selected.nombre} {selected.codigo}</h3>
+                <span className="text-[12px] text-[#5A6478]">{operaciones.length} operaciones · {operaciones.filter((o) => o.estado === 'Activa').length} activas</span>
+              </div>
+
+              <AdminTable columns={[
+                { key: 'op', label: 'Operación' },
+                { key: 'precio', label: 'Precio por pieza' },
+                { key: 'min', label: 'Minutos' },
+                { key: 'ppm', label: '$ por minuto' },
+                { key: 'estado', label: 'Estado' },
+                { key: 'acc', label: '' },
+              ]}>
+                {operaciones.map((op) => (
+                  <AdminTableRow key={op.id}>
+                    <AdminTableCell className="font-medium">{op.nombre}</AdminTableCell>
+                    <AdminTableCell mono>
+                      {editingId === op.id ? (
+                        <input value={editPrecio} onChange={(e) => setEditPrecio(e.target.value)} className="w-20 h-8 px-2 rounded border border-[#1E3A5F] text-[13px]" />
+                      ) : (
+                        `$${op.precio.toFixed(2)}`
+                      )}
+                    </AdminTableCell>
+                    <AdminTableCell mono>
+                      {editingId === op.id ? (
+                        <input value={editMin} onChange={(e) => setEditMin(e.target.value)} className="w-14 h-8 px-2 rounded border border-[#1E3A5F] text-[13px]" />
+                      ) : (
+                        op.minutos.toString()
+                      )}
+                    </AdminTableCell>
+                    <AdminTableCell mono>${op.ppm.toFixed(2)}</AdminTableCell>
+                    <AdminTableCell>
+                      {op.estado === 'Activa' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-[#047857]/20 bg-[#D1FAE5] text-[11px] text-[#065F46]">✓ Activa</span>
+                      ) : (
+                        <span className="inline-flex px-2 py-1 rounded-full border border-dashed border-[#94A3B8] text-[11px] text-[#475569]">Inactiva</span>
+                      )}
+                    </AdminTableCell>
+                    <AdminTableCell>
+                      {editingId === op.id ? (
+                        <div className="flex gap-1">
+                          <button onClick={() => setEditingId(null)} className="h-7 px-3 rounded-lg bg-[#1E3A5F] text-white text-[12px]">Guardar</button>
+                          <button onClick={() => setEditingId(null)} className="h-7 px-3 rounded-lg border border-[#E2E8F0] text-[12px]">Cancelar</button>
+                        </div>
+                      ) : (
+                        <div className="flex gap-1">
+                          <button onClick={() => { setEditingId(op.id); setEditPrecio(op.precio.toString()); setEditMin(op.minutos.toString()); onEdit(op.id); }} className="h-7 px-2.5 rounded-lg border border-[#E2E8F0] bg-white text-[12px] hover:bg-[#F8FAFC]">Editar</button>
+                          <button onClick={() => onToggle(op.id)} className="h-7 px-2.5 rounded-lg border border-[#E2E8F0] bg-white text-[12px] hover:bg-[#F8FAFC]">{op.estado === 'Activa' ? 'Desactivar' : 'Activar'}</button>
+                        </div>
+                      )}
+                    </AdminTableCell>
+                  </AdminTableRow>
+                ))}
+              </AdminTable>
+
+              <div className="mt-4 p-3 rounded-lg bg-[#F0F4F9] border border-[#E1E9F3] flex gap-2">
+                <span className="text-[14px]">ⓘ</span>
+                <p className="text-[12px] text-[#475569] leading-relaxed">Al guardar un precio nuevo, se aplica a los bultos que se registren desde ese momento. Una operación inactiva deja de ofrecerse a los operarios; sus registros anteriores se conservan.</p>
+              </div>
+            </>
+          )}
         </div>
       </div>
-
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-        <DataTable columns={columns} data={filtered} pageSize={25} />
-      </div>
-
-      {showForm && <OperacionForm operacion={editing} prendas={prendas as PrendaRow[]} onClose={() => { setShowForm(false); setEditing(null) }} />}
-      <ConfirmDialog
-        open={confirm.open}
-        onOpenChange={(o) => setConfirm({ open: o, op: o ? confirm.op : null })}
-        title={`${confirm.op?.activo ? 'Desactivar' : 'Activar'} operación`}
-        description={confirm.op ? `¿Seguro ${confirm.op.activo ? 'desactivar' : 'activar'} "${confirm.op.nombre}"?` : undefined}
-        confirmText={confirm.op?.activo ? 'Desactivar' : 'Activar'}
-        variant={confirm.op?.activo ? 'warning' : 'default'}
-        isLoading={isToggling}
-        onConfirm={handleConfirm}
-      />
     </div>
-  )
+  );
 }

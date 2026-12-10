@@ -31,10 +31,12 @@ describe('TurnoManager (Trabajador)', () => {
     vi.clearAllMocks()
     vi.mocked(AuthProvider.useAuth).mockReturnValue({
       session: { user: { id: 'worker-123' } } as unknown as Session,
+      user: { id: 'worker-123' } as unknown as Session['user'],
+      profile: { id: 'worker-123', role: 'trabajador', nombre: 'Test Worker' } as unknown as ReturnType<typeof AuthProvider.useAuth>['profile'],
       isAdmin: false,
       isAuthLoading: false,
       signOut: vi.fn(),
-    } as MockAuthReturn)
+    } as unknown as MockAuthReturn)
   })
 
   it('muestra el boton de Iniciar Turno si no hay turnos abiertos', async () => {

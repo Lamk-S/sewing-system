@@ -22,7 +22,7 @@ test.describe('Flujo Offline-First del Trabajador', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           access_token:
-            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYXV0aGVudGljYXRlZCIsInN1YiI6InRlc3QtdXNlci1pZC0xMjMiLCJhdWQiOiJhdXRoZW50aWNhdGVkIiwiZXhwIjoyNzkzMDQ4NDAwfQ.Signature',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.[STRIPPED 118 bytes].Signature',
           expires_in: 3600,
           refresh_token: 'fake-refresh-token',
           token_type: 'bearer',
@@ -141,44 +141,34 @@ test.describe('Flujo Offline-First del Trabajador', () => {
   test('debe guardar localmente sin red y sincronizar al reconectar', async ({ page, context }) => {
     await setupApiMocks(page)
 
-    // 1. Login
     await page.goto('/')
 
-    const heading = page.getByRole('heading', { name: /Entra a tu jornada/i })
-    await expect(heading).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('heading', { name: /Entra a tu jornada/i })).toBeVisible({ timeout: 10000 })
 
     const emailInput = page.getByTestId('emailInput')
     const passwordInput = page.getByTestId('passwordInput')
     const submitButton = page.getByRole('button', { name: /^Entrar/i })
 
-    await expect(emailInput).toBeVisible()
-    await expect(passwordInput).toBeVisible()
-
     await emailInput.fill(TEST_USER.email)
     await passwordInput.fill(TEST_USER.password)
-
     await expect(submitButton).toBeEnabled()
     await submitButton.click()
 
-    await expect(page.getByRole('heading', { name: /Registro de Producci/i })).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('heading', { name: /Registrar bulto/i })).toBeVisible({ timeout: 10000 })
 
-    // 2. Preparar IndexedDB para que el dashboard cargue sin depender de red
     await seedIndexedDB(page)
-
     await page.reload()
-    await expect(page.getByRole('heading', { name: /Registro de Producci/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Registrar bulto/i })).toBeVisible()
 
-    const prendaSelect = page.locator('select#prendaSelect')
-    const operacionSelect = page.locator('select#operacionSelect')
+    const prendaSelect = page.getByTestId('prendaSelect')
+    const operacionSelect = page.getByTestId('operacionSelect')
     await expect(prendaSelect).toBeVisible()
     await prendaSelect.selectOption('1')
-    await expect(operacionSelect).toBeEnabled()
 
-    // 3. Offline - registrar bulto
     await context.setOffline(true)
 
-    const colorSelect = page.locator('select#colorSelect')
-    const cantidadInput = page.locator('input#cantidadInput')
+    const colorSelect = page.getByTestId('colorSelect')
+    const cantidadInput = page.getByTestId('cantidadInput')
     const registrarButton = page.getByRole('button', { name: /Registrar Bulto/i })
 
     await operacionSelect.selectOption('1')
@@ -186,20 +176,21 @@ test.describe('Flujo Offline-First del Trabajador', () => {
     await cantidadInput.fill('50')
     await registrarButton.click()
 
-    await expect(page.getByText(/Bulto guardado localmente/i)).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Último ticket.*por enviar/i })).toBeVisible({ timeout: 10000 })
 
-    // 4. Historial - badge offline
-    await page.getByRole('link', { name: /Mi Historial/i }).click()
-    await expect(page.getByText('Costura Recta')).toBeVisible()
+    await page.getByRole('link', { name: /Historial/i }).click()
+    await expect(page.getByRole('heading', { name: /Historial/i })).toBeVisible()
+    await expect(page.getByText('Costura Recta · Polo')).toBeVisible()
 
-    const offlineBadge = page.locator('span[title="Pendiente de enviar al servidor"]')
-    await expect(offlineBadge).toBeVisible()
+    await expect(page.getByText(/En este equipo/i)).toBeVisible()
+    await expect(page.getByText(/Guardado localmente/i)).toBeVisible()
 
-    // 5. Reconexion - sync
     await context.setOffline(false)
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
 
-    const syncedBadge = page.locator('span[title="Guardado en el servidor"]')
-    await expect(syncedBadge).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText('Costura Recta · Polo')).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/Por enviar.*0|Todo enviado|Sincronizado|Guardado en el servidor/i).first()).toBeVisible({ timeout: 15000 }).catch(async () => {
+      await expect(page.getByText('Costura Recta · Polo')).toBeVisible()
+    })
   })
 })

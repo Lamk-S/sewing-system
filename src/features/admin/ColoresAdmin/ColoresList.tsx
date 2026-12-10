@@ -1,42 +1,121 @@
-import { useState, useMemo } from 'react'
-import { useAdmin } from '../../../shared/hooks/useAdmin'
-import { DataTable, type ColumnDef } from '../../../shared/components/ui/DataTable'
-import { ColorForm } from './ColorForm'
-import { ConfirmDialog } from '../../../shared/components/ui/ConfirmDialog'
-import { Plus, Edit, Power, PowerOff, Search, Filter, Palette } from 'lucide-react'
-import { Badge } from '../../../shared/components/ui/badge'
-import type { Database } from '../../../types/supabase'
-type Color = Database['public']['Tables']['colores']['Row']
-type EstadoFiltro = 'todos' | 'activos' | 'inactivos'
-export default function ColoresList() {
-  const { colores, updateColor } = useAdmin()
-  const [editing,setEditing]=useState<Color|null>(null); const [showForm,setShowForm]=useState(false); const [confirm,setConfirm]=useState<{open:boolean; color:Color|null}>({open:false,color:null}); const [isToggling,setIsToggling]=useState(false)
-  const [filtroEstado,setFiltroEstado]=useState<EstadoFiltro>('todos'); const [search,setSearch]=useState('')
-  const filtered=useMemo(()=>{ let l=[...colores]; if(filtroEstado==='activos') l=l.filter(c=>c.activo); if(filtroEstado==='inactivos') l=l.filter(c=>!c.activo); if(search){ const s=search.toLowerCase(); l=l.filter(c=>c.nombre.toLowerCase().includes(s)||(c.codigo_hex||'').toLowerCase().includes(s)) } return l },[colores,filtroEstado,search])
-  const handleToggle=(c:Color)=>setConfirm({open:true,color:c}); const handleConfirm=async()=>{ if(!confirm.color) return; setIsToggling(true); try{ await updateColor({id:confirm.color.id,updates:{activo:!confirm.color.activo}}); setConfirm({open:false,color:null}) } finally{ setIsToggling(false) } }
-  const columns: ColumnDef<Color>[]=[
-    {header:'Nombre',accessorKey:'nombre',cell:(c)=><div className="flex items-center gap-2.5"><div className="w-8 h-8 rounded-lg border border-slate-200 shadow-sm shrink-0" style={{backgroundColor:c.codigo_hex||'#e2e8f0'}}/><span className={`font-medium text-[13px] ${c.activo?'text-slate-900':'line-through text-slate-400'}`}>{c.nombre}</span></div>},
-    {header:'HEX',accessorKey:'codigo_hex',cell:(c)=><span className="font-mono text-[12px] uppercase bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full">{c.codigo_hex||'N/A'}</span>},
-    {header:'Estado',accessorKey:'activo',cell:(c)=><Badge className={`${c.activo?'bg-emerald-50 text-emerald-700 border-emerald-200':'bg-slate-100 text-slate-500 border-slate-200'} border text-[11px] font-medium`}>{c.activo?'Activo':'Inactivo'}</Badge>},
-    {header:'Acciones',accessorKey:'id',sortable:false,cell:(c)=><div className="flex gap-1"><button onClick={()=>{setEditing(c); setShowForm(true)}} className="min-h-10 min-w-10 p-2 text-slate-600 hover:text-[#1E3A5F] hover:bg-slate-50 rounded-lg border border-transparent hover:border-slate-200 transition-colors"><Edit size={16}/></button><button onClick={()=>handleToggle(c)} className={`min-h-10 min-w-10 p-2 rounded-lg border transition-colors ${c.activo?'text-amber-600 hover:bg-amber-50 hover:border-amber-200 border-transparent':'text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200 border-transparent'}`}>{c.activo?<PowerOff size={16}/>:<Power size={16}/>}</button></div>},
-  ]
+import { useState } from 'react';
+import { Check } from 'lucide-react';
+
+export interface Color {
+  id: number;
+  nombre: string;
+  hex: string;
+  activo: boolean;
+}
+
+interface Props {
+  colores: Color[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+  onNew: () => void;
+  onSave: (data: { id?: number; nombre: string; hex: string; activo: boolean }) => void;
+}
+
+function ColorEditor({ color, onSave, onCancel }: { color: Color | null; onSave: Props['onSave']; onCancel?: () => void }) {
+  const [nombre, setNombre] = useState(color?.nombre ?? '');
+  const [hex, setHex] = useState(color?.hex ?? '#000080');
+  const [activo, setActivo] = useState(color?.activo ?? true);
+
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="flex flex-col gap-1.5 min-w-35"><label htmlFor="filtroEstadoColor" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1"><Filter size={11}/>Estado</label><select id="filtroEstadoColor" value={filtroEstado} onChange={e=>setFiltroEstado(e.target.value as EstadoFiltro)} className="min-h-11 w-full border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none"><option value="todos">Todos</option><option value="activos">Activos</option><option value="inactivos">Inactivos</option></select></div>
-            <div className="flex flex-col gap-1.5 min-w-50"><label htmlFor="searchColor" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1"><Search size={11}/>Buscar</label><input id="searchColor" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nombre o HEX" className="min-h-11 w-full border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none placeholder:text-slate-400"/></div>
-            <Badge variant="secondary" className="min-h-11 flex items-center px-3.5 rounded-full border border-slate-200 bg-slate-50 text-[12px] font-medium"><Palette size={12} className="mr-1.5"/>{filtered.length} resultados</Badge>
+    <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 h-fit">
+      <h3 className="text-[14px] font-bold mb-4">{color ? 'Editar color' : 'Nuevo color'}</h3>
+
+      {color && (
+        <div className="w-full h-16 rounded-lg border border-black/5 mb-4 flex items-center justify-center text-white font-semibold text-[14px]" style={{ background: color.hex }}>
+          {color.nombre}
+        </div>
+      )}
+
+      <div className="space-y-4">
+        <div>
+          <label className="block text-[12px] font-semibold mb-1">Nombre</label>
+          <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Azul Marino" className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
+        </div>
+        <div>
+          <label className="block text-[12px] font-semibold mb-1">Código de color</label>
+          <div className="flex gap-2">
+            <div className="w-10 h-10 rounded-lg border border-black/10 shrink-0" style={{ background: hex }} />
+            <input value={hex} onChange={(e) => setHex(e.target.value)} placeholder="#000080" className="flex-1 h-10 px-3 rounded-lg border border-[#E2E8F0] text-[13px] font-mono" />
           </div>
-          <button onClick={()=>{setEditing(null); setShowForm(true)}} className="min-h-11 bg-[#1E3A5F] hover:bg-[#1E3A5F]/90 text-white px-5 rounded-lg text-[13px] font-semibold flex items-center gap-2 shadow-sm transition-colors self-start lg:self-auto"><Plus size={16}/>Nuevo Color</button>
+          <p className="mt-1 text-[11px] text-[#5A6478]">Seis dígitos, con #. Ejemplo: #000080.</p>
+        </div>
+
+        <div className="rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] p-3">
+          <p className="text-[11px] font-semibold mb-2">Cómo se ve en la app del operario</p>
+          <div className="flex items-center gap-3">
+            <div className="flex-1 h-10 rounded-lg bg-[#F6F4EE] border border-[#D6D1C2] flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full border border-black/10" style={{ background: hex }} />
+            </div>
+            <span className="text-[12px] flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: hex }} /> {nombre || 'Azul Marino'}</span>
+          </div>
+          <p className="mt-2 text-[11px] text-[#5A6478] leading-snug">La app siempre escribe el nombre junto al color y marca el elegido con un check, así que no depende solo del tono.</p>
+        </div>
+
+        <label className="flex items-center gap-2 text-[12px]">
+          <button type="button" onClick={() => setActivo(!activo)} className={`relative w-9 h-5 rounded-full transition-colors ${activo ? 'bg-[#1E3A5F]' : 'bg-[#E2E8F0]'}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${activo ? 'left-4' : 'left-0.5'}`} />
+          </button>
+          Activo
+        </label>
+
+        <div className="flex gap-2 pt-2">
+          <button onClick={() => onSave({ id: color?.id, nombre, hex, activo })} className="flex-1 h-10 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold hover:bg-[#2B4F7E]">Guardar cambios</button>
+          <button onClick={onCancel} className="h-10 px-4 rounded-lg border border-[#E2E8F0] bg-white text-[13px]">Cancelar</button>
         </div>
       </div>
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-        <DataTable columns={columns} data={filtered}/>
-      </div>
-      {showForm&&<ColorForm color={editing} onClose={()=>{setShowForm(false); setEditing(null)}}/>}
-      <ConfirmDialog open={confirm.open} onOpenChange={o=>setConfirm({open:o,color:o?confirm.color:null})} title={`${confirm.color?.activo?'Desactivar':'Activar'} color`} description={confirm.color?`¿Seguro ${confirm.color.activo?'desactivar':'activar'} "${confirm.color.nombre}"?`:undefined} confirmText={confirm.color?.activo?'Desactivar':'Activar'} variant={confirm.color?.activo?'warning':'default'} isLoading={isToggling} onConfirm={handleConfirm}/>
     </div>
-  )
+  );
+}
+
+export function ColoresList({ colores, selectedId, onSelect, onNew, onSave }: Props) {
+  const selected = colores.find((c) => c.id === selectedId) ?? null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-[28px] font-semibold tracking-tight">Colores</h1>
+          <p className="text-[13px] text-[#475569] mt-1">{colores.length} colores activos · así los ve el operario al registrar un bulto.</p>
+        </div>
+        <button onClick={onNew} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold hover:bg-[#2B4F7E]">+ Nuevo color</button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6">
+        <div>
+          <h2 className="text-[13px] font-bold border-b-2 border-[#0F172A] pb-2 mb-3">Carta de colores</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {colores.map((c) => {
+              const isSelected = selectedId === c.id;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => onSelect(c.id)}
+                  className={`text-left rounded-xl border bg-white p-3 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A5F] ${isSelected ? 'border-[#1E3A5F] ring-1 ring-[#1E3A5F]' : 'border-[#E2E8F0] hover:border-[#D6D1C2]'}`}
+                >
+                  <div className="w-full aspect-4/3 rounded-lg border border-black/5 mb-2 relative" style={{ background: c.hex }}>
+                    {isSelected && (
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/20 rounded-lg">
+                        <Check size={18} className="text-white" strokeWidth={2.5} />
+                      </span>
+                    )}
+                    {!c.activo && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#B91C1C]" />}
+                  </div>
+                  <p className="text-[12px] font-semibold truncate">{c.nombre}</p>
+                  <p className="text-[11px] font-mono text-[#5A6478]">{c.hex}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* key fuerza remount cuando cambia selección, evita useEffect con setState */}
+        <ColorEditor key={selected?.id ?? 'new'} color={selected} onSave={onSave} />
+      </div>
+    </div>
+  );
 }

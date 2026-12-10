@@ -31,10 +31,12 @@ describe('RegistroTrabajador', () => {
     vi.clearAllMocks()
     vi.mocked(AuthProvider.useAuth).mockReturnValue({
       session: { user: { id: 'worker-123' } } as unknown as Session,
+      user: { id: 'worker-123' } as unknown as Session['user'],
+      profile: { id: 'worker-123', role: 'trabajador', nombre: 'Test Worker' } as unknown as ReturnType<typeof AuthProvider.useAuth>['profile'],
       isAdmin: false,
       isAuthLoading: false,
       signOut: vi.fn(),
-    } as MockAuthReturn)
+    } as unknown as MockAuthReturn)
   })
 
   it('bloquea registro si no hay turno activo', async () => {
@@ -57,10 +59,21 @@ describe('RegistroTrabajador', () => {
 
   it('valida operacionId y colorId explícitamente', async () => {
     await db.turnos.add({ local_id: 'turno-1', trabajador_id: 'worker-123', fecha: HOY, hora_inicio: new Date().toISOString(), estado: 'abierto', sync_status: 'synced' })
-    await db.prendas.add({ id: 1, codigo: 'POL-01', nombre: 'Polo', activo: true, creado_en: new Date().toISOString() } as unknown as PrendaRow)
+    await db.prendas.add({ id: 1, codigo: 'POL-01', nombre: 'Polo', activo: true, creado_en: new Date().toISOString() } as PrendaRow)
     renderWithProviders(<RegistroTrabajador />)
-    const prendaSelect = await screen.findByTestId('prendaSelect')
+    const prendaSelect = await screen.findByTestId('prendaSelect') as HTMLSelectElement
+
+    await waitFor(() => {
+      const opt = prendaSelect.querySelector('option[value="1"]')
+      expect(opt).toBeInTheDocument()
+    })
+
     fireEvent.change(prendaSelect, { target: { value: '1' } })
+
+    await waitFor(() => {
+      expect(prendaSelect.value).toBe('1')
+    })
+
     const cantidad = screen.getByTestId('cantidadInput') as HTMLInputElement
     fireEvent.change(cantidad, { target: { value: '10' } })
     const form = cantidad.closest('form')!
@@ -70,17 +83,33 @@ describe('RegistroTrabajador', () => {
 
   it('creacion de registros locales y comportamiento del formulario', async () => {
     await db.turnos.add({ local_id: 'turno-1', trabajador_id: 'worker-123', fecha: HOY, hora_inicio: new Date().toISOString(), estado: 'abierto', sync_status: 'synced' })
-    await db.prendas.add({ id: 1, codigo: 'POL-01', nombre: 'Polo', activo: true, creado_en: new Date().toISOString() } as unknown as PrendaRow)
-    await db.operaciones.add({ id: 1, prenda_id: 1, nombre: 'Basta', precio_fijo: 0.1, activo: true, tiempo_estimado_minutos: 1, creado_en: new Date().toISOString() } as unknown as OperacionRow)
-    await db.colores.add({ id: 1, nombre: 'Blanco', codigo_hex: '#FFFFFF', activo: true, creado_en: new Date().toISOString() } as unknown as ColorRow)
+    await db.prendas.add({ id: 1, codigo: 'POL-01', nombre: 'Polo', activo: true, creado_en: new Date().toISOString() } as PrendaRow)
+    await db.operaciones.add({ id: 1, prenda_id: 1, nombre: 'Basta', precio_fijo: 0.1, activo: true, tiempo_estimado_minutos: 1, creado_en: new Date().toISOString() } as OperacionRow)
+    await db.colores.add({ id: 1, nombre: 'Blanco', codigo_hex: '#FFFFFF', activo: true, creado_en: new Date().toISOString() } as ColorRow)
 
     renderWithProviders(<RegistroTrabajador />)
-    const prendaSelect = await screen.findByTestId('prendaSelect')
+
+    const prendaSelect = await screen.findByTestId('prendaSelect') as HTMLSelectElement
+    await waitFor(() => {
+      expect(prendaSelect.querySelector('option[value="1"]')).toBeInTheDocument()
+    })
     fireEvent.change(prendaSelect, { target: { value: '1' } })
-    const opSelect = await screen.findByTestId('operacionSelect')
+    await waitFor(() => expect(prendaSelect.value).toBe('1'))
+
+    const opSelect = await screen.findByTestId('operacionSelect') as HTMLSelectElement
+    await waitFor(() => {
+      expect(opSelect.querySelector('option[value="1"]')).toBeInTheDocument()
+    })
     fireEvent.change(opSelect, { target: { value: '1' } })
-    const colorSelect = await screen.findByTestId('colorSelect')
+    await waitFor(() => expect(opSelect.value).toBe('1'))
+
+    const colorSelect = await screen.findByTestId('colorSelect') as HTMLSelectElement
+    await waitFor(() => {
+      expect(colorSelect.querySelector('option[value="1"]')).toBeInTheDocument()
+    })
     fireEvent.change(colorSelect, { target: { value: '1' } })
+    await waitFor(() => expect(colorSelect.value).toBe('1'))
+
     const inputCantidad = screen.getByTestId('cantidadInput') as HTMLInputElement
     fireEvent.change(inputCantidad, { target: { value: '100' } })
     const form = inputCantidad.closest('form')!

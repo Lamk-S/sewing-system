@@ -1,115 +1,72 @@
-import { Loader2, AlertTriangle, Info, AlertCircle } from "lucide-react"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "./dialog"
-import { Button } from "./button"
+import { useEffect, useRef } from 'react';
 
-type ConfirmVariant = "default" | "warning" | "danger"
-
-interface ConfirmDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  title: string
-  description?: string
-  confirmText?: string
-  cancelText?: string
-  onConfirm: () => void | Promise<void>
-  onCancel?: () => void
-  variant?: ConfirmVariant
-  isLoading?: boolean
+interface Props {
+  open: boolean;
+  title: string;
+  description?: string;
+  confirmText?: string;
+  cancelText?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  isLoading?: boolean;
+  variant?: 'default' | 'destructive';
 }
 
 export function ConfirmDialog({
   open,
-  onOpenChange,
   title,
   description,
-  confirmText = "Confirmar",
-  cancelText = "Cancelar",
+  confirmText = 'Confirmar',
+  cancelText = 'Cancelar',
   onConfirm,
   onCancel,
-  variant = "default",
   isLoading = false,
-}: ConfirmDialogProps) {
-  const handleCancel = () => {
-    if (isLoading) return
-    onCancel?.()
-    onOpenChange(false)
-  }
+  variant = 'default',
+}: Props) {
+  const confirmRef = useRef<HTMLButtonElement>(null);
 
-  const handleConfirm = async () => {
-    if (isLoading) return
-    await onConfirm()
-  }
+  useEffect(() => {
+    if (open) {
+      confirmRef.current?.focus();
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') onCancel();
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }
+  }, [open, onCancel]);
 
-  const variantConfig = {
-    default: {
-      icon: Info,
-      iconBg: "bg-primary/10 text-primary",
-      confirmClass: "bg-primary text-primary-foreground hover:bg-primary/90",
-    },
-    warning: {
-      icon: AlertTriangle,
-      iconBg: "bg-amber-100 text-amber-700 border border-amber-200",
-      confirmClass: "bg-amber-600 text-white hover:bg-amber-700",
-    },
-    danger: {
-      icon: AlertCircle,
-      iconBg: "bg-red-100 text-red-700 border border-red-200",
-      confirmClass: "bg-red-600 text-white hover:bg-red-700",
-    },
-  }[variant]
-
-  const Icon = variantConfig.icon
+  if (!open) return null;
 
   return (
-    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
-      <DialogContent
-        className="max-w-md"
-        aria-describedby="confirm-dialog-description"
-      >
-        <DialogHeader>
-          <div className="flex items-start gap-4">
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${variantConfig.iconBg}`}>
-              <Icon size={20} aria-hidden="true" />
-            </div>
-            <div className="flex-1 space-y-1 text-left">
-              <DialogTitle id="confirm-dialog-title">{title}</DialogTitle>
-              {description && (
-                <DialogDescription id="confirm-dialog-description" className="text-left">
-                  {description}
-                </DialogDescription>
-              )}
-            </div>
-          </div>
-        </DialogHeader>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onCancel} aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="relative w-full max-w-95 bg-white rounded-xl border border-[#D6D1C2] shadow-xl p-6">
+        <h2 id="confirm-title" className="text-[16px] font-bold text-[#0F172A]">{title}</h2>
+        {description && <p className="mt-2 text-[14px] text-[#475569] leading-snug">{description}</p>}
 
-        <DialogFooter className="border-t-0 pt-2">
-          <Button
+        <div className="mt-6 flex gap-3 justify-end">
+          <button
             type="button"
-            variant="outline"
-            onClick={handleCancel}
+            onClick={onCancel}
             disabled={isLoading}
-            className="min-h-11"
+            className="h-10 px-4 rounded-lg border border-[#E2E8F0] bg-white text-[14px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2B4F7E]/25 disabled:opacity-50"
           >
             {cancelText}
-          </Button>
-          <Button
+          </button>
+          <button
+            ref={confirmRef}
             type="button"
-            onClick={handleConfirm}
+            onClick={onConfirm}
             disabled={isLoading}
-            className={`min-h-11 ${variantConfig.confirmClass}`}
+            className={`h-10 px-4 rounded-lg text-[14px] font-semibold text-white focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-offset-2 disabled:opacity-50 ${
+              variant === 'destructive' ? 'bg-[#B91C1C] hover:bg-[#991B1B] focus-visible:ring-[#B91C1C]/30' : 'bg-[#1E3A5F] hover:bg-[#2B4F7E] focus-visible:ring-[#2B4F7E]/30'
+            }`}
           >
-            {isLoading && <Loader2 size={16} className="animate-spin mr-2" aria-hidden="true" />}
-            {confirmText}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
+            {isLoading ? 'Procesando...' : confirmText}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
