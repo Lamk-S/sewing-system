@@ -1,22 +1,20 @@
-import { cva } from "class-variance-authority"
+import { cva } from 'class-variance-authority';
 
 export const badgeVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2',
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground border-transparent hover:bg-primary/90",
-        secondary: "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200",
-        success: "bg-emerald-100 text-emerald-800 border-emerald-200 hover:bg-emerald-200/80",
-        warning: "bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-200/80",
-        danger: "bg-red-100 text-red-800 border-red-200 hover:bg-red-200/80",
-        destructive: "bg-red-100 text-red-800 border-red-200 hover:bg-red-200/80",
-        offline: "bg-amber-50 text-amber-800 border-amber-200",
-        outline: "text-foreground border-slate-300 hover:bg-slate-50",
+        default: 'border-transparent bg-primary text-primary-foreground',
+        secondary: 'border-transparent bg-muted text-muted-foreground',
+        destructive: 'border-transparent bg-destructive text-destructive-foreground',
+        outline: 'text-foreground',
+        success: 'border-transparent bg-[#D1FAE5] text-[#065F46]',
+        warning: 'border-dashed border-[#B45309] bg-[#FFFBEB] text-[#78350F]',
+        server: 'border border-[#1E3A5F] bg-white text-[#0F172A]',
+        local: 'border border-dashed border-[#D6D1C2] bg-[#FFFBEB] text-[#78350F]',
       },
     },
-    defaultVariants: {
-      variant: "default",
-    },
+    defaultVariants: { variant: 'default' },
   }
-)
+);
