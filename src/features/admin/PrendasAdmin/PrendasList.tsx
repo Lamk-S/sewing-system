@@ -1,42 +1,94 @@
-import { useState, useMemo } from 'react'
-import { useAdmin } from '../../../shared/hooks/useAdmin'
-import { DataTable, type ColumnDef } from '../../../shared/components/ui/DataTable'
-import { PrendaForm } from './PrendaForm'
-import { ConfirmDialog } from '../../../shared/components/ui/ConfirmDialog'
-import { Plus, Edit, Power, PowerOff, Search, Filter, Shirt, Package } from 'lucide-react'
-import { Badge } from '../../../shared/components/ui/badge'
-import type { Database } from '../../../types/supabase'
-type Prenda = Database['public']['Tables']['prendas']['Row']
-type EstadoFiltro = 'todos' | 'activos' | 'inactivos'
-export default function PrendasList() {
-  const { prendas, updatePrenda } = useAdmin()
-  const [editing, setEditing]=useState<Prenda|null>(null); const [showForm,setShowForm]=useState(false); const [confirm,setConfirm]=useState<{open:boolean; prenda:Prenda|null}>({open:false,prenda:null}); const [isToggling,setIsToggling]=useState(false)
-  const [filtroEstado,setFiltroEstado]=useState<EstadoFiltro>('todos'); const [search,setSearch]=useState('')
-  const filtered = useMemo(()=>{ let l=[...prendas]; if(filtroEstado==='activos') l=l.filter(p=>p.activo); if(filtroEstado==='inactivos') l=l.filter(p=>!p.activo); if(search){ const s=search.toLowerCase(); l=l.filter(p=>p.nombre.toLowerCase().includes(s)||p.codigo.toLowerCase().includes(s)) } return l },[prendas,filtroEstado,search])
-  const handleToggle=(p:Prenda)=>setConfirm({open:true,prenda:p}); const handleConfirm=async()=>{ if(!confirm.prenda) return; setIsToggling(true); try{ await updatePrenda({id:confirm.prenda.id,updates:{activo:!confirm.prenda.activo}}); setConfirm({open:false,prenda:null}) } finally{ setIsToggling(false) } }
-  const columns: ColumnDef<Prenda>[]=[
-    {header:'Código',accessorKey:'codigo',cell:(p)=><span className="font-mono font-bold text-[13px] bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full">{p.codigo}</span>},
-    {header:'Nombre',accessorKey:'nombre',cell:(p)=><div className="flex items-center gap-2"><div className="w-8 h-8 rounded-lg bg-[#1E3A5F]/10 flex items-center justify-center shrink-0"><Shirt size={14} className="text-[#1E3A5F]"/></div><span className={`font-medium text-[13px] ${p.activo?'text-slate-900':'line-through text-slate-400'}`}>{p.nombre}</span></div>},
-    {header:'Estado',accessorKey:'activo',cell:(p)=><Badge className={`${p.activo?'bg-emerald-50 text-emerald-700 border-emerald-200':'bg-slate-100 text-slate-500 border-slate-200'} border text-[11px] font-medium`}>{p.activo?'Activo':'Inactivo'}</Badge>},
-    {header:'Acciones',accessorKey:'id',sortable:false,cell:(p)=><div className="flex gap-1"><button onClick={()=>{setEditing(p); setShowForm(true)}} className="min-h-10 min-w-10 p-2 text-slate-600 hover:text-[#1E3A5F] hover:bg-slate-50 rounded-lg border border-transparent hover:border-slate-200 transition-colors" aria-label={`Editar ${p.nombre}`}><Edit size={16}/></button><button onClick={()=>handleToggle(p)} className={`min-h-10 min-w-10 p-2 rounded-lg border transition-colors ${p.activo?'text-amber-600 hover:bg-amber-50 border-transparent hover:border-amber-200':'text-emerald-600 hover:bg-emerald-50 border-transparent hover:border-emerald-200'}`} aria-label={p.activo?'Desactivar':'Activar'}>{p.activo?<PowerOff size={16}/>:<Power size={16}/>}</button></div>},
-  ]
+interface Prenda {
+  codigo: string;
+  nombre: string;
+  operaciones: number;
+  activa: boolean;
+  sinOps?: boolean;
+}
+
+interface Props {
+  prendas: Prenda[];
+  onToggle: (codigo: string) => void;
+  onEdit: (codigo: string) => void;
+  onNew: () => void;
+  warningCount: number;
+}
+
+export function PrendasList({ prendas, onToggle, onEdit, onNew, warningCount }: Props) {
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="flex flex-col gap-1.5 min-w-35"><label htmlFor="filtroEstadoPrenda" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1"><Filter size={11}/>Estado</label><select id="filtroEstadoPrenda" value={filtroEstado} onChange={e=>setFiltroEstado(e.target.value as EstadoFiltro)} className="min-h-11 w-full border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none"><option value="todos">Todos</option><option value="activos">Activos</option><option value="inactivos">Inactivos</option></select></div>
-            <div className="flex flex-col gap-1.5 min-w-50"><label htmlFor="searchPrenda" className="text-[11px] font-semibold text-slate-700 flex items-center gap-1"><Search size={11}/>Buscar</label><input id="searchPrenda" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nombre o código" className="min-h-11 w-full border border-slate-200 rounded-lg px-3 text-[13px] bg-white focus:ring-2 focus:ring-[#1E3A5F]/20 focus:border-[#1E3A5F] outline-none placeholder:text-slate-400"/></div>
-            <Badge variant="secondary" className="min-h-11 flex items-center px-3.5 rounded-full border border-slate-200 bg-slate-50 text-[12px] font-medium"><Package size={12} className="mr-1.5"/>{filtered.length} resultados</Badge>
-          </div>
-          <button onClick={()=>{setEditing(null); setShowForm(true)}} className="min-h-11 bg-[#1E3A5F] hover:bg-[#1E3A5F]/90 text-white px-5 rounded-lg text-[13px] font-semibold flex items-center gap-2 shadow-sm transition-colors self-start lg:self-auto"><Plus size={16}/>Nueva Prenda</button>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-[28px] font-semibold tracking-tight">Prendas</h1>
+          <p className="text-[13px] text-[#475569] mt-1">{prendas.filter((p)=>p.activa).length} prendas activas · una prenda desactivada deja de ofrecerse a los operarios.</p>
         </div>
       </div>
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-        <DataTable columns={columns} data={filtered}/>
+
+      {warningCount > 0 && (
+        <div className="p-3 rounded-lg border border-dashed border-[#B45309] bg-[#FFFBEB] flex gap-2">
+          <span className="text-[14px]">⚠</span>
+          <p className="text-[12px] text-[#78350F]">{warningCount} prendas activas no tienen operaciones (CAS-001 y CAM-001). Un operario no puede registrar bultos de una prenda sin operaciones. <button className="underline font-semibold">Agregar operaciones →</button></p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6">
+        <div>
+          <div className="flex items-center justify-between border-b-2 border-[#0F172A] pb-2 mb-3">
+            <h2 className="text-[13px] font-bold">Todas las prendas</h2>
+            <span className="text-[11px] font-mono text-[#5A6478]">Código y nombre</span>
+          </div>
+
+          <div className="space-y-2">
+            {prendas.map((p) => (
+              <div key={p.codigo} className="rounded-lg border border-[#E2E8F0] bg-white p-3 flex items-center gap-3">
+                <div className="shrink-0 px-2 py-1 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] font-mono font-semibold">{p.codigo}</div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] font-semibold truncate">{p.nombre}</p>
+                  <p className="text-[11px] text-[#5A6478]">{p.sinOps ? <span className="inline-flex px-1.5 py-0.5 rounded border border-dashed border-[#B45309] bg-[#FFFBEB] text-[#78350F] text-[10px]">Sin operaciones</span> : `${p.operaciones} operaciones`}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => onToggle(p.codigo)}
+                    className={`relative w-11 h-6 rounded-full transition-colors ${p.activa ? 'bg-[#1E3A5F]' : 'bg-[#E2E8F0]'}`}
+                    aria-label={p.activa ? 'Desactivar' : 'Activar'}
+                  >
+                    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${p.activa ? 'left-5' : 'left-0.5'}`} />
+                  </button>
+                  <span className="text-[11px] w-12">{p.activa ? 'Activa' : 'Inactiva'}</span>
+                  <button onClick={() => onEdit(p.codigo)} className="h-7 px-3 rounded-lg border border-[#E2E8F0] bg-white text-[12px] hover:bg-[#F8FAFC]">Editar</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 h-fit">
+          <h3 className="text-[14px] font-bold mb-4">Nueva prenda</h3>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-[13px] font-semibold mb-1">Código</label>
+              <div className="flex gap-2">
+                <input defaultValue="POL-003" className="flex-1 h-10 px-3 rounded-lg border border-[#E2E8F0] text-[13px] font-mono" />
+                <button className="h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-[12px]">Generar</button>
+              </div>
+              <p className="mt-1 text-[11px] text-[#5A6478]">Identifica la prenda en el taller. No se puede repetir.</p>
+            </div>
+            <div>
+              <label className="block text-[13px] font-semibold mb-1">Nombre</label>
+              <input placeholder="Ej: Polo Cuello Redondo M/C" className="w-full h-10 px-3 rounded-lg border border-[#B91C1C] text-[13px] focus:border-[#B91C1C] outline-none" autoFocus />
+              <p className="mt-1 text-[11px] text-[#B91C1C] flex items-center gap-1">⊘ Escribe el nombre de la prenda.</p>
+            </div>
+            <label className="flex items-center gap-2 text-[12px]">
+              <span className="relative w-9 h-5 rounded-full bg-[#1E3A5F] inline-block"><span className="absolute top-0.5 left-4 w-4 h-4 rounded-full bg-white" /></span>
+              Activa desde el inicio
+            </label>
+            <div className="flex gap-2 pt-2">
+              <button onClick={onNew} className="flex-1 h-10 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold hover:bg-[#2B4F7E]">Crear prenda</button>
+              <button className="h-10 px-4 rounded-lg border border-[#E2E8F0] bg-white text-[13px]">Cancelar</button>
+            </div>
+          </div>
+        </div>
       </div>
-      {showForm&&<PrendaForm prenda={editing} onClose={()=>{setShowForm(false); setEditing(null)}}/>}
-      <ConfirmDialog open={confirm.open} onOpenChange={o=>setConfirm({open:o,prenda:o?confirm.prenda:null})} title={`${confirm.prenda?.activo?'Desactivar':'Activar'} prenda`} description={confirm.prenda?`¿Seguro ${confirm.prenda.activo?'desactivar':'activar'} "${confirm.prenda.codigo} - ${confirm.prenda.nombre}"?`:undefined} confirmText={confirm.prenda?.activo?'Desactivar':'Activar'} variant={confirm.prenda?.activo?'warning':'default'} isLoading={isToggling} onConfirm={handleConfirm}/>
     </div>
-  )
+  );
 }
