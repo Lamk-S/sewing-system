@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { WorkerLayout } from '../../shared/components/layout/WorkerLayout';
 import { TurnoCard } from './components/TurnoCard';
 import { ConfirmDialog } from '../../shared/components/ui/ConfirmDialog';
-import { useAuth } from '../../shared/auth/useAuth';
+import { useAuth } from '../../shared/auth/AuthProvider';
 import { supabase } from '../../shared/lib/supabase';
 import { db, type TurnoLocal } from '../../shared/lib/db';
 
@@ -78,10 +78,14 @@ export default function TurnoManager() {
   }, [trabajadorId]);
 
   const iniciarTurno = async (): Promise<void> => {
+    if (!trabajadorId) {
+      console.debug('iniciarTurno: sin trabajadorId');
+      return;
+    }
     const localId = generateLocalId();
     const nuevo: TurnoLocal = {
       local_id: localId,
-      trabajador_id: trabajadorId ?? undefined,
+      trabajador_id: trabajadorId,
       fecha: new Date().toISOString().split('T')[0],
       hora_inicio: new Date().toISOString(),
       estado: 'abierto',

@@ -1,76 +1,75 @@
-interface Registro {
-  fecha: string;
-  operario: string;
-  prenda: string;
-  operacion: string;
-  color: string;
-  talla: string;
-  lote: string;
-  piezas: number;
-  tarifa: number;
-  importe: number;
+import type { RankingOperario, RegistrosResult } from '../../../shared/hooks/useAdmin'
+
+export interface RegistroExport {
+  created_at?: string | null
+  trabajador?: string
+  prenda?: string
+  operacion?: string
+  color?: string
+  talla?: string
+  lote?: string | null
+  cantidad: number
+  precio_aplicado: number
 }
 
-interface ResumenOperario {
-  piezas: number;
-  importe: number;
-  tickets: number;
-}
+export type ExportLiquidacionInput =
+  | RegistroExport[]
+  | { ranking: RankingOperario[] }
+  | RegistrosResult
+  | undefined
 
-function toCsv(rows: Record<string, string | number>[]): string {
-  if (rows.length === 0) return '';
-  const headers = Object.keys(rows[0]);
-  const escape = (v: string | number) => {
-    const s = String(v);
-    if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-      return `"${s.replace(/"/g, '""')}"`;
-    }
-    return s;
-  };
-  const lines = [headers.map(escape).join(','), ...rows.map((r) => headers.map((h) => escape(r[h])).join(','))];
-  return lines.join('\n');
-}
+export async function exportLiquidacionExcel(
+  input: ExportLiquidacionInput,
+  esDetalle = false
+): Promise<void> {
+  if (!input) return
 
-export function exportLiquidacionExcel(registros: Registro[], filename = 'liquidacion.csv'): void {
-  const resumenMap = registros.reduce<Record<string, ResumenOperario>>((acc, r) => {
-    if (!acc[r.operario]) acc[r.operario] = { piezas: 0, importe: 0, tickets: 0 };
-    acc[r.operario].piezas += r.piezas;
-    acc[r.operario].importe += r.importe;
-    acc[r.operario].tickets += 1;
-    return acc;
-  }, {});
+  const XLSX = await import('xlsx')
+  const wb = XLSX.utils.book_new()
 
-  const resumenRows = Object.entries(resumenMap).map(([operario, v]) => ({
-    Operario: operario,
-    Tickets: v.tickets,
-    Piezas: v.piezas,
-    Importe: v.importe.toFixed(2),
-  }));
+  if (!Array.isArray(input) && 'ranking' in input) {
+    const rows = input.ranking.map((r, idx) => ({
+      '#': idx + 1,
+      Operario: r.nombre,
+      Piezas: r.piezas,
+      Horas: Number(r.horas.toFixed(2)),
+      'Tarifa ($/h)': Number(r.sHora.toFixed(2)),
+      'Importe ($)': Number(r.importe.toFixed(2)),
+    }))
+    const ws = XLSX.utils.json_to_sheet(rows)
+    XLSX.utils.book_append_sheet(wb, ws, 'Liquidacion')
+    XLSX.writeFile(wb, `liquidacion-taller-${new Date().toISOString().slice(0, 10)}.xlsx`)
+    return
+  }
 
-  const detalleRows = registros.map((r) => ({
-    Fecha: r.fecha,
-    Operario: r.operario,
-    Prenda: r.prenda,
-    Operacion: r.operacion,
-    Color: r.color,
-    Talla: r.talla,
-    Lote: r.lote,
-    Piezas: r.piezas,
-    Tarifa: r.tarifa,
-    Importe: r.importe,
-  }));
+  const rawRows: RegistroExport[] = Array.isArray(input)
+    ? input
+    : (input.rows ?? []).map((r) => ({
+        created_at: r.created_at,
+        trabajador: `${r.perfiles?.nombres ?? ''} ${r.perfiles?.apellidos ?? ''}`.trim(),
+        prenda: r.operaciones?.prendas?.nombre ?? '',
+        operacion: r.operaciones?.nombre ?? '',
+        color: r.colores?.nombre ?? '',
+        talla: r.talla,
+        lote: r.lote ?? '',
+        cantidad: r.cantidad,
+        precio_aplicado: Number(r.precio_aplicado),
+      }))
 
-  const csvResumen = toCsv(resumenRows);
-  const csvDetalle = toCsv(detalleRows);
+  const sheetRows = rawRows.map((r) => ({
+    Fecha: r.created_at ? new Date(r.created_at).toLocaleString('es-PE') : '',
+    Operario: r.trabajador ?? '',
+    Prenda: r.prenda ?? '',
+    Operacion: r.operacion ?? '',
+    Color: r.color ?? '',
+    Talla: r.talla ?? '',
+    Lote: r.lote ?? '',
+    Piezas: r.cantidad,
+    Tarifa: r.precio_aplicado,
+    Importe: Number((r.cantidad * r.precio_aplicado).toFixed(2)),
+  }))
 
-  const combined = `Resumen por operario\n${csvResumen}\n\nDetalle tickets\n${csvDetalle}`;
-  const blob = new Blob([combined], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename.endsWith('.csv') || filename.endsWith('.xlsx') ? filename.replace('.xlsx', '.csv') : `${filename}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  const ws = XLSX.utils.json_to_sheet(sheetRows)
+  XLSX.utils.book_append_sheet(wb, ws, esDetalle ? 'Registros' : 'Liquidacion')
+  XLSX.writeFile(wb, `registros-produccion-${new Date().toISOString().slice(0, 10)}.xlsx`)
 }
