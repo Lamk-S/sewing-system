@@ -1,5 +1,6 @@
-import { useAdminRegistros, type RegistrosResult } from '../../shared/hooks/useAdmin'
+import { useAdminRegistros } from '../../shared/hooks/useAdmin'
 import { useState } from 'react'
+import type { ExportLiquidacionInput } from './utils/exportLiquidacionExcel'
 
 export default function HistorialGlobal() {
   const [q, setQ] = useState<string>('')
@@ -14,7 +15,7 @@ export default function HistorialGlobal() {
   const exportar = async (tipo: 'excel' | 'pdf') => {
     if (tipo === 'excel') {
       const mod = await import('./utils/exportLiquidacionExcel')
-      const payload: RegistrosResult | undefined = data ?? undefined
+      const payload: ExportLiquidacionInput = data ?? undefined
       await mod.exportLiquidacionExcel(payload, true)
     } else {
       window.print()
@@ -28,12 +29,8 @@ export default function HistorialGlobal() {
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-[22px] font-semibold">Registros</h1>
         <div className="flex gap-2">
-          <button onClick={() => exportar('excel')} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold">
-            Liquidación Excel
-          </button>
-          <button onClick={() => exportar('pdf')} className="h-9 px-4 rounded-lg border bg-white text-[13px]">
-            Reporte PDF
-          </button>
+          <button onClick={() => exportar('excel')} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold">Liquidación Excel</button>
+          <button onClick={() => exportar('pdf')} className="h-9 px-4 rounded-lg border bg-white text-[13px]">Reporte PDF</button>
         </div>
       </div>
 
@@ -46,21 +43,15 @@ export default function HistorialGlobal() {
         <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
         <select value={operario} onChange={(e) => setOperario(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]">
           <option>Todos</option>
-          {(data?.operarios ?? []).map((o: string) => (
-            <option key={o}>{o}</option>
-          ))}
+          {(data?.operarios ?? []).map((o: string) => <option key={o}>{o}</option>)}
         </select>
         <select value={prenda} onChange={(e) => setPrenda(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]">
           <option>Todas</option>
-          {(data?.prendas ?? []).map((p: string) => (
-            <option key={p}>{p}</option>
-          ))}
+          {(data?.prendas ?? []).map((p: string) => <option key={p}>{p}</option>)}
         </select>
       </div>
 
-      <p className="text-[12px] text-[#5A6478] mb-3">
-        {data?.total ?? 0} registros · {data?.piezas ?? 0} piezas · ${data?.importe?.toFixed(2) ?? '0.00'} · lo que ves ya está en el servidor; los tickets guardados en el equipo de un operario aparecen cuando se envían.
-      </p>
+      <p className="text-[12px] text-[#5A6478] mb-3">{data?.total ?? 0} registros · {data?.piezas ?? 0} piezas · ${data?.importe?.toFixed(2) ?? '0.00'}</p>
 
       <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
         <div className="overflow-x-auto">
@@ -82,20 +73,11 @@ export default function HistorialGlobal() {
             <tbody>
               {(data?.rows ?? []).map((r) => (
                 <tr key={r.id} className="border-b last:border-0 hover:bg-[#F8FAFC]/60">
-                  <td className="px-4 py-2.5 font-mono text-[12px]">
-                    {new Date(r.created_at ?? '').toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })}{' '}
-                    {new Date(r.created_at ?? '').toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}
-                  </td>
-                  <td className="font-medium">
-                    {r.perfiles?.nombres} {r.perfiles?.apellidos}
-                  </td>
+                  <td className="px-4 py-2.5 font-mono text-[12px]">{new Date(r.created_at ?? '').toLocaleDateString('es-PE')} {new Date(r.created_at ?? '').toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</td>
+                  <td className="font-medium">{r.perfiles?.nombres} {r.perfiles?.apellidos}</td>
                   <td className="text-[#475569]">{r.operaciones?.prendas?.nombre}</td>
                   <td>{r.operaciones?.nombre}</td>
-                  <td>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-3 h-3 rounded-full border" style={{ background: r.colores?.codigo_hex ?? '#ccc' }} /> {r.colores?.nombre}
-                    </span>
-                  </td>
+                  <td><span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded-full border" style={{ background: r.colores?.codigo_hex ?? '#ccc' }} /> {r.colores?.nombre}</span></td>
                   <td>{r.talla}</td>
                   <td className="font-mono">{r.lote}</td>
                   <td className="text-right font-mono">{r.cantidad}</td>
@@ -107,19 +89,11 @@ export default function HistorialGlobal() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t text-[12px]">
-          <span className="text-[#5A6478]">
-            Mostrando {(page - 1) * 10 + 1}–{Math.min(page * 10, data?.total ?? 0)} de {data?.total ?? 0}
-          </span>
+          <span className="text-[#5A6478]">Mostrando {(page - 1) * 10 + 1}–{Math.min(page * 10, data?.total ?? 0)} de {data?.total ?? 0}</span>
           <div className="flex items-center gap-2">
-            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 rounded-lg border bg-white disabled:opacity-50">
-              Anterior
-            </button>
-            <span>
-              {page} / {totalPages}
-            </span>
-            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-lg border bg-white disabled:opacity-50">
-              Siguiente
-            </button>
+            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 rounded-lg border bg-white disabled:opacity-50">Anterior</button>
+            <span>{page} / {totalPages}</span>
+            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-lg border bg-white disabled:opacity-50">Siguiente</button>
           </div>
         </div>
       </div>
