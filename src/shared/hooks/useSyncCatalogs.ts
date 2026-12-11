@@ -23,11 +23,16 @@ export function useSyncCatalogs(): void {
 
         const pendientes = await db.registros_produccion.where('sync_status').equals('pending').toArray();
         for (const reg of pendientes) {
+          const tid = reg.trabajador_id;
+          if (!tid) {
+            console.warn('Registro sin trabajador_id, omitido', reg.local_id);
+            continue;
+          }
           await db.registros_produccion.update(reg.local_id, { sync_status: 'sending' });
           try {
             const { error } = await supabase.from('registros_produccion').insert({
               local_id: reg.local_id,
-              trabajador_id: reg.trabajador_id,
+              trabajador_id: tid,
               operacion_id: reg.operacion_id,
               color_id: reg.color_id,
               cantidad: reg.cantidad,
@@ -52,10 +57,11 @@ export function useSyncCatalogs(): void {
 
     void sync();
     const id = window.setInterval(() => { void sync(); }, 30000);
-    window.addEventListener('online', () => { void sync(); });
+    const onOnline = (): void => { void sync(); };
+    window.addEventListener('online', onOnline);
     return () => {
       clearInterval(id);
-      window.removeEventListener('online', () => { void sync(); });
+      window.removeEventListener('online', onOnline);
     };
   }, []);
 }

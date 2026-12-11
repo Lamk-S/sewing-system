@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { WorkerLayout } from '../../shared/components/layout/WorkerLayout';
 import { RegistroBultoForm, type Catalog } from './components/RegistroBultoForm';
-import { useAuth } from '../../shared/auth/useAuth';
+import { useAuth } from '../../shared/auth/AuthProvider';
 import { supabase } from '../../shared/lib/supabase';
 import { db, type RegistroLocal, type CatalogItem } from '../../shared/lib/db';
 import { toast } from 'sonner';
@@ -141,6 +141,10 @@ export default function RegistroTrabajador() {
       toast.error('Selecciona un color válido');
       return;
     }
+    if (!trabajadorId) {
+      toast.error('Sesión no válida, inicia sesión nuevamente');
+      return;
+    }
 
     setIsSubmitting(true);
     const localId = generateLocalId();
@@ -150,7 +154,7 @@ export default function RegistroTrabajador() {
 
     const nuevo: RegistroLocal = {
       local_id: localId,
-      trabajador_id: trabajadorId ?? undefined,
+      trabajador_id: trabajadorId,
       operacion_id: data.operacionId,
       color_id: data.colorId,
       cantidad: data.cantidad,
