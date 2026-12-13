@@ -1,20 +1,16 @@
 import { useAuth } from '../../auth/useAuth';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-
 export default function AppLayout() {
-  const { profile, isAdmin, isAuthLoading } = useAuth();
+  const { profile, isAdmin, loading: isAuthLoading } = useAuth();
   const navigate = useNavigate();
-
   const handleLogout = async () => {
     await supabase.auth.signOut();
     navigate('/login');
   };
-
   if (isAuthLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-[#F6F4EE] text-[14px] text-[#5A6478]">Cargando...</div>;
   }
-
   return (
     <div className="min-h-screen bg-[#F6F4EE] flex flex-col">
       <header className="h-14 px-5 flex items-center justify-between border-b border-[#D6D1C2] bg-white">
@@ -37,13 +33,11 @@ export default function AppLayout() {
             )}
           </nav>
         </div>
-
         <div className="flex items-center gap-3">
           <span className="text-[13px] text-[#475569]">{profile ? `${profile.nombres} ${profile.apellidos}` : ''} · {profile?.rol ?? ''}</span>
           <button onClick={() => { void handleLogout(); }} className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white text-[13px] font-medium hover:bg-[#F8FAFC]">Salir</button>
         </div>
       </header>
-
       <main className="flex-1 p-4 md:p-6">
         <Outlet />
       </main>
