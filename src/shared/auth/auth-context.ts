@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+
 export interface PerfilAuth {
   id: string;
   nombres: string;
@@ -7,6 +8,7 @@ export interface PerfilAuth {
   email: string | null;
   rol: 'admin' | 'trabajador';
 }
+
 export interface AuthContextValue {
   session: Session | null;
   user: User | null;
@@ -17,6 +19,7 @@ export interface AuthContextValue {
   isTrabajador: boolean;
   signOut: () => Promise<void>;
 }
+
 export const AuthContext = createContext<AuthContextValue>({
   session: null,
   user: null,

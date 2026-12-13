@@ -1,14 +1,14 @@
-/* eslint-disable react-refresh/only-export-components */
 import { useEffect, useState, useCallback } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { AuthContext, type PerfilAuth } from './auth-context';
-export { useAuth } from './useAuth';
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<PerfilAuth | null>(null);
   const [loading, setLoading] = useState(true);
+
   const fetchProfile = useCallback(async (uid: string): Promise<PerfilAuth | null> => {
     if (!uid) return null;
     try {
@@ -28,6 +28,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
   }, []);
+
   useEffect(() => {
     let mounted = true;
     const init = async () => {
@@ -46,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
     void init();
+
     const { data: listener } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
       if (!mounted) return;
       setSession(newSession);
@@ -61,20 +63,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
       }
     });
+
     return () => {
       mounted = false;
       listener.subscription.unsubscribe();
     };
   }, [fetchProfile]);
+
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setSession(null);
     setUser(null);
     setProfile(null);
   }, []);
+
   const role = profile?.rol ?? null;
   const isAdmin = role === 'admin';
   const isTrabajador = role === 'trabajador';
+
   return (
     <AuthContext.Provider value={{ session, user, profile, role, loading, isAdmin, isTrabajador, signOut }}>
       {children}
