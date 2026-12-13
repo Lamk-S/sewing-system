@@ -1,7 +1,7 @@
 import { useAuth } from '../../auth/useAuth';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-export default function AppLayout() {
+export function AppLayout() {
   const { profile, isAdmin, loading: isAuthLoading } = useAuth();
   const navigate = useNavigate();
   const handleLogout = async () => {
@@ -44,3 +44,5 @@ export default function AppLayout() {
     </div>
   );
 }
+
+export default AppLayout;
