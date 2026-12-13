@@ -1,102 +1,94 @@
-import { useAdminRegistros } from '../../shared/hooks/useAdmin'
-import { useState } from 'react'
-import type { ExportLiquidacionInput } from './utils/exportLiquidacionExcel'
+import { useState, useEffect } from 'react';
+import { useHistorialGlobal, type HistorialFiltros, getRangeForPreset, type RangePreset } from '../../shared/hooks/useAdmin';
+import { supabase } from '../../shared/lib/supabase';
+import { exportLiquidacionExcel } from './utils/exportLiquidacionExcel';
+import type { Database } from '../../types/supabase';
 
-export default function HistorialGlobal() {
-  const [q, setQ] = useState<string>('')
-  const [desde, setDesde] = useState<string>('')
-  const [hasta, setHasta] = useState<string>('')
-  const [operario, setOperario] = useState<string>('Todos')
-  const [prenda, setPrenda] = useState<string>('Todas')
-  const [page, setPage] = useState<number>(1)
+type RegistroExportRow = Database['public']['Tables']['registros_produccion']['Row'] & {
+  trabajador?: { nombres: string; apellidos: string } | null;
+  operacion?: { nombre: string; prenda?: { nombre: string; codigo: string } | null } | null;
+  color?: { nombre: string; codigo_hex: string | null } | null;
+};
 
-  const { data } = useAdminRegistros({ q, desde, hasta, operario, prenda, page })
+export function HistorialGlobal() {
+  const rangeDefault = getRangeForPreset('7dias' as RangePreset);
+  const [filtros, setFiltros] = useState<HistorialFiltros>({ search: '', desde: rangeDefault.desde, hasta: rangeDefault.hasta, operarioId: 'todos', prendaId: 'todos', colorId: 'todos', page: 1, pageSize: 20 });
+  const [perfiles, setPerfiles] = useState<{ id: string; nombre: string }[]>([]);
+  const [prendas, setPrendas] = useState<{ id: number; codigo: string; nombre: string }[]>([]);
 
-  const exportar = async (tipo: 'excel' | 'pdf') => {
-    if (tipo === 'excel') {
-      const mod = await import('./utils/exportLiquidacionExcel')
-      const payload: ExportLiquidacionInput = data ?? undefined
-      await mod.exportLiquidacionExcel(payload, true)
-    } else {
-      window.print()
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const [{ data: perf }, { data: pr }] = await Promise.all([
+        supabase.from('perfiles').select('id, nombres, apellidos').eq('rol', 'trabajador'),
+        supabase.from('prendas').select('id, codigo, nombre').eq('activo', true).order('codigo'),
+      ]);
+      if (!active) return;
+      setPerfiles((perf ?? []).map((p: { id: string; nombres: string; apellidos: string }) => ({ id: p.id, nombre: `${p.nombres} ${p.apellidos}`.trim() })));
+      setPrendas((pr ?? []) as { id: number; codigo: string; nombre: string }[]);
+    };
+    void load();
+    return () => { active = false; };
+  }, []);
+
+  const { rows, total, totales, loading, error, refetch } = useHistorialGlobal(filtros);
+  const totalPages = Math.max(1, Math.ceil(total / filtros.pageSize));
+
+  const handleExport = async () => {
+    const resumenMap = new Map<string, { nombre: string; piezas: number; importe: number }>();
+    for (const r of rows) {
+      const tid = r.trabajador_id;
+      if (!tid) continue;
+      const nombre = r.trabajador ? `${r.trabajador.nombres} ${r.trabajador.apellidos}`.trim() : tid;
+      const prev = resumenMap.get(tid) ?? { nombre, piezas: 0, importe: 0 };
+      const cant = Number(r.cantidad);
+      const precio = Number(r.precio_aplicado);
+      resumenMap.set(tid, { nombre, piezas: prev.piezas + cant, importe: prev.importe + cant * precio });
     }
-  }
-
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 10))
+    const resumen = Array.from(resumenMap.entries()).map(([trabajadorId, v]) => ({ trabajadorId, nombre: v.nombre, piezas: v.piezas, importe: v.importe, horas: 0, porHora: 0 }));
+    await exportLiquidacionExcel({
+      registros: rows as unknown as RegistroExportRow[],
+      resumen,
+      rangoLabel: `${filtros.desde}_a_${filtros.hasta}`,
+      fileName: `registros-${filtros.desde}_a_${filtros.hasta}.xlsx`,
+    });
+  };
 
   return (
-    <div className="mx-auto max-w-350 px-4 lg:px-8 py-6">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-[22px] font-semibold">Registros</h1>
-        <div className="flex gap-2">
-          <button onClick={() => exportar('excel')} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold">Liquidación Excel</button>
-          <button onClick={() => exportar('pdf')} className="h-9 px-4 rounded-lg border bg-white text-[13px]">Reporte PDF</button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2 mb-3">
+    <div className="p-4 lg:p-6 max-w-350 mx-auto">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
+        <h1 className="text-2xl font-semibold">Registros</h1>
         <div className="relative">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lote" className="h-9 w-60 pl-8 pr-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
-          <span className="absolute left-2.5 top-2.5 text-[#94A3B8]">⌕</span>
+          <details className="relative">
+            <summary className="list-none px-4 py-2 text-sm bg-blue-900 text-white rounded-lg cursor-pointer flex items-center gap-2">Exportar <span className="text-xs">▼</span></summary>
+            <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg z-10 overflow-hidden">
+              <button onClick={() => void handleExport()} className="w-full text-left px-4 py-3 hover:bg-slate-50 text-sm"><div className="font-medium">Liquidación en Excel</div><div className="text-xs text-slate-500">Resumen por operario y detalle de tickets</div></button>
+              <button onClick={() => void handleExport()} className="w-full text-left px-4 py-3 hover:bg-slate-50 text-sm border-t border-slate-100"><div className="font-medium">Reporte en PDF</div><div className="text-xs text-slate-500">Los {total} registros del filtro actual</div></button>
+            </div>
+          </details>
         </div>
-        <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
-        <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
-        <select value={operario} onChange={(e) => setOperario(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]">
-          <option>Todos</option>
-          {(data?.operarios ?? []).map((o: string) => <option key={o}>{o}</option>)}
-        </select>
-        <select value={prenda} onChange={(e) => setPrenda(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]">
-          <option>Todas</option>
-          {(data?.prendas ?? []).map((p: string) => <option key={p}>{p}</option>)}
-        </select>
       </div>
 
-      <p className="text-[12px] text-[#5A6478] mb-3">{data?.total ?? 0} registros · {data?.piezas ?? 0} piezas · ${data?.importe?.toFixed(2) ?? '0.00'}</p>
-
-      <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
-            <thead className="text-[11px] font-mono text-[#5A6478] uppercase tracking-wider border-b bg-[#F8FAFC]">
-              <tr>
-                <th className="text-left px-4 py-2">Fecha ↓</th>
-                <th className="text-left">Operario</th>
-                <th>Prenda</th>
-                <th>Operación</th>
-                <th>Color</th>
-                <th>Talla</th>
-                <th>Lote</th>
-                <th className="text-right">Piezas</th>
-                <th className="text-right">Tarifa</th>
-                <th className="text-right pr-4">Importe</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.rows ?? []).map((r) => (
-                <tr key={r.id} className="border-b last:border-0 hover:bg-[#F8FAFC]/60">
-                  <td className="px-4 py-2.5 font-mono text-[12px]">{new Date(r.created_at ?? '').toLocaleDateString('es-PE')} {new Date(r.created_at ?? '').toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</td>
-                  <td className="font-medium">{r.perfiles?.nombres} {r.perfiles?.apellidos}</td>
-                  <td className="text-[#475569]">{r.operaciones?.prendas?.nombre}</td>
-                  <td>{r.operaciones?.nombre}</td>
-                  <td><span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded-full border" style={{ background: r.colores?.codigo_hex ?? '#ccc' }} /> {r.colores?.nombre}</span></td>
-                  <td>{r.talla}</td>
-                  <td className="font-mono">{r.lote}</td>
-                  <td className="text-right font-mono">{r.cantidad}</td>
-                  <td className="text-right font-mono">${Number(r.precio_aplicado).toFixed(2)}</td>
-                  <td className="text-right pr-4 font-semibold font-mono">${(r.cantidad * Number(r.precio_aplicado)).toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-4">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+          <div className="md:col-span-2"><label className="text-[11px] text-slate-500 uppercase tracking-wide">Buscar</label><input value={filtros.search} onChange={(e) => setFiltros((f) => ({ ...f, search: e.target.value, page: 1 }))} placeholder="Lote, operación u operario" className="w-full mt-1 px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900" /></div>
+          <div><label className="text-[11px] text-slate-500 uppercase">Desde</label><input type="date" value={filtros.desde} onChange={(e) => setFiltros((f) => ({ ...f, desde: e.target.value, page: 1 }))} className="w-full mt-1 px-3 py-2 text-sm border border-slate-200 rounded-lg" /></div>
+          <div><label className="text-[11px] text-slate-500 uppercase">Hasta</label><input type="date" value={filtros.hasta} onChange={(e) => setFiltros((f) => ({ ...f, hasta: e.target.value, page: 1 }))} className="w-full mt-1 px-3 py-2 text-sm border border-slate-200 rounded-lg" /></div>
+          <div><label className="text-[11px] text-slate-500 uppercase">Operario</label><select value={filtros.operarioId} onChange={(e) => setFiltros((f) => ({ ...f, operarioId: e.target.value, page: 1 }))} className="w-full mt-1 px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"><option value="todos">Todos</option>{perfiles.map((p) => (<option key={p.id} value={p.id}>{p.nombre}</option>))}</select></div>
+          <div><label className="text-[11px] text-slate-500 uppercase">Prenda</label><select value={filtros.prendaId} onChange={(e) => setFiltros((f) => ({ ...f, prendaId: e.target.value, page: 1 }))} className="w-full mt-1 px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"><option value="todos">Todas</option>{prendas.map((p) => (<option key={p.id} value={String(p.id)}>{p.codigo} - {p.nombre}</option>))}</select></div>
         </div>
-        <div className="flex items-center justify-between px-4 py-3 border-t text-[12px]">
-          <span className="text-[#5A6478]">Mostrando {(page - 1) * 10 + 1}–{Math.min(page * 10, data?.total ?? 0)} de {data?.total ?? 0}</span>
-          <div className="flex items-center gap-2">
-            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 rounded-lg border bg-white disabled:opacity-50">Anterior</button>
-            <span>{page} / {totalPages}</span>
-            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-lg border bg-white disabled:opacity-50">Siguiente</button>
-          </div>
+        <div className="mt-3 text-xs text-slate-500">{total} registros · {totales.piezas.toLocaleString()} piezas · ${totales.importe.toFixed(2)} · lo que ves ya está en el servidor; los tickets guardados en el equipo de un operario aparecen cuando se envían.</div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        {loading ? <div className="p-12 text-center"><div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-blue-900 border-t-transparent" /><p className="text-sm text-slate-500 mt-2">Cargando registros...</p></div> : error ? <div className="p-8 text-center text-sm"><p className="text-red-600">{error}</p><button onClick={() => refetch()} className="mt-3 px-4 py-2 bg-blue-900 text-white rounded-lg text-sm">Reintentar</button></div> : rows.length === 0 ? <div className="p-16 text-center"><p className="text-sm text-slate-500">Sin registros para este filtro</p><p className="text-xs text-slate-400 mt-1">Prueba ampliar fechas o limpiar búsqueda</p></div> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-[11px] text-slate-400 bg-slate-50"><tr><th className="text-left font-normal px-4 py-2">FECHA ↓</th><th className="text-left font-normal px-4 py-2">OPERARIO</th><th className="text-left font-normal px-4 py-2">PRENDA</th><th className="text-left font-normal px-4 py-2">OPERACIÓN</th><th className="text-left font-normal px-4 py-2">COLOR</th><th className="text-left font-normal px-4 py-2">TALLA</th><th className="text-left font-normal px-4 py-2">LOTE</th><th className="text-right font-normal px-4 py-2">PIEZAS</th><th className="text-right font-normal px-4 py-2">TARIFA</th><th className="text-right font-normal px-4 py-2">IMPORTE</th></tr></thead><tbody>{rows.map((r) => { const fecha = new Date(r.fecha_trabajo + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); const operario = r.trabajador ? `${r.trabajador.nombres} ${r.trabajador.apellidos}`.trim() : '—'; const prenda = r.operacion?.prenda ? `${r.operacion.prenda.nombre}` : '—'; const operacion = r.operacion?.nombre ?? '—'; const color = r.color; const cantidad = Number(r.cantidad); const tarifa = Number(r.precio_aplicado); const importe = cantidad * tarifa; return (<tr key={r.id} className="border-t border-slate-50 hover:bg-slate-50/50"><td className="px-4 py-2.5 text-xs whitespace-nowrap">{fecha}</td><td className="px-4 py-2.5 font-medium">{operario}</td><td className="px-4 py-2.5">{prenda}</td><td className="px-4 py-2.5">{operacion}</td><td className="px-4 py-2.5"><span className="inline-flex items-center gap-2"><span className="w-3 h-3 rounded-full border border-slate-200" style={{ background: color?.codigo_hex ?? '#ccc' }} />{color?.nombre ?? '—'}</span></td><td className="px-4 py-2.5">{r.talla}</td><td className="px-4 py-2.5 font-mono text-xs">{r.lote ?? '—'}</td><td className="px-4 py-2.5 text-right">{cantidad}</td><td className="px-4 py-2.5 text-right font-mono text-xs">${tarifa.toFixed(2)}</td><td className="px-4 py-2.5 text-right font-mono font-medium">${importe.toFixed(2)}</td></tr>); })}</tbody></table></div>}
+
+        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-sm">
+          <span className="text-xs text-slate-500">Mostrando {(filtros.page - 1) * filtros.pageSize + 1}-{Math.min(filtros.page * filtros.pageSize, total)} de {total}</span>
+          <div className="flex items-center gap-2"><button disabled={filtros.page <= 1} onClick={() => setFiltros((f) => ({ ...f, page: Math.max(1, f.page - 1) }))} className="px-3 py-1 text-xs border border-slate-200 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-50">Anterior</button><span className="text-xs">{filtros.page} / {totalPages}</span><button disabled={filtros.page >= totalPages} onClick={() => setFiltros((f) => ({ ...f, page: Math.min(totalPages, f.page + 1) }))} className="px-3 py-1 text-xs border border-slate-200 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-50">Siguiente</button></div>
         </div>
       </div>
     </div>
-  )
+  );
 }
+export default HistorialGlobal;

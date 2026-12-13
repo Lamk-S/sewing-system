@@ -1,64 +1,62 @@
-export interface TurnoGantt {
-  operario: string;
-  entrada?: string;
-  duracion?: string;
-  estado: 'sin_turno' | 'abierto' | 'cerrado' | 'anomalo';
-  inicioHour: number;
-  finHour?: number;
+type GanttItem = {
+  perfil: { id: string; nombres: string; apellidos: string };
+  turno: { hora_inicio: string; hora_fin: string | null; estado: string; total_horas: number | string | null } | null;
+};
+function getLimaHour(dateStr: string): number {
+  const d = new Date(dateStr);
+  const lima = new Date(d.toLocaleString('en-US', { timeZone: 'America/Lima' }));
+  return lima.getHours() + lima.getMinutes() / 60;
 }
-
-interface Props {
-  turnos: TurnoGantt[];
-  ahoraHour: number;
+function calcLeftWidth(inicio: string, fin: string | null, nowMs: number): { left: number; width: number } {
+  const start = getLimaHour(inicio);
+  const end = fin ? getLimaHour(fin) : getLimaHour(new Date(nowMs).toISOString());
+  const timelineStart = 6;
+  const timelineEnd = 20;
+  const total = timelineEnd - timelineStart;
+  const left = Math.max(0, Math.min(1, (start - timelineStart) / total)) * 100;
+  const w = Math.max(2, Math.min(100 - left, ((end - start) / total) * 100));
+  return { left, width: w };
 }
-
-export function GanttTurnos({ turnos, ahoraHour }: Props) {
+export function GanttTurnos({ data, nowLabel, nowMs }: { data: GanttItem[]; nowLabel: string; nowMs: number }) {
   return (
-    <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
-      <div className="px-6 py-4 border-b border-[#E2E8F0]">
-        <h3 className="text-[15px] font-bold">Hoy, hora por hora</h3>
-      </div>
-
-      <div className="grid grid-cols-[180px_1fr] border-b border-[#E2E8F0] bg-[#F8FAFC]">
-        <div className="px-4 py-2" />
-        <div className="grid grid-cols-8">
-          {[6, 8, 10, 12, 14, 16, 18, 20].map((h) => (
-            <div key={h} className="px-2 py-2 text-[11px] font-mono text-[#5A6478] border-l border-[#E2E8F0] first:border-l-0">{h.toString().padStart(2, '0')}</div>
-          ))}
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-100 flex justify-between items-center">
+        <h3 className="font-semibold text-sm">Hoy, hora por hora</h3>
+        <div className="flex items-center gap-4 text-[11px]">
+          <span className="flex items-center gap-1"><span className="w-3 h-2 bg-blue-900/60 inline-block" /> Turno abierto</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-2 bg-blue-900 inline-block" /> Turno cerrado</span>
         </div>
       </div>
-
-      <div className="divide-y divide-[#E2E8F0]">
-        {turnos.map((t, i) => (
-          <div key={`${t.operario}-${i}`} className="grid grid-cols-[180px_1fr] min-h-11">
-            <div className="px-4 py-2 flex flex-col justify-center">
-              <p className="text-[13px] font-semibold text-[#0F172A] leading-tight">{t.operario}</p>
-              <p className="text-[11px] font-mono text-[#5A6478]">{t.entrada ? `${t.entrada}` : 'Sin turno todavía'}</p>
-            </div>
-            <div className="relative grid grid-cols-8">
-              {Array.from({ length: 8 }).map((_, idx) => (
-                <div key={idx} className="border-l border-[#F1F5F9] first:border-l-0" />
-              ))}
-              {t.estado !== 'sin_turno' && (
-                <div
-                  className={`absolute top-2 bottom-2 rounded-sm ${t.estado === 'abierto' ? 'bg-[#1E3A5F]' : t.estado === 'cerrado' ? 'bg-[#334155]' : 'bg-[#B91C1C]'}`}
-                  style={{
-                    left: `${((t.inicioHour - 6) / 14) * 100}%`,
-                    width: t.finHour ? `${((t.finHour - t.inicioHour) / 14) * 100}%` : '2px',
-                  }}
-                />
-              )}
-              {i === 0 && (
-                <div className="absolute top-0 bottom-0 w-px bg-[#B91C1C]" style={{ left: `${((ahoraHour - 6) / 14) * 100}%` }} />
-              )}
-            </div>
+      <div className="overflow-x-auto">
+        <div className="min-w-180">
+          <div className="grid grid-cols-[160px_1fr] text-[11px] text-slate-500 border-b">
+            <div className="px-4 py-2"></div>
+            <div className="grid grid-cols-14 gap-0 px-2 py-2">{[6, 8, 10, 12, 14, 16, 18, 20].map((h) => (<div key={h} className="col-span-2">{String(h).padStart(2, '0')}</div>))}</div>
           </div>
-        ))}
+          {data.map(({ perfil, turno }) => {
+            const nombre = `${perfil.nombres} ${perfil.apellidos}`.trim();
+            if (!turno) {
+              return (<div key={perfil.id} className="grid grid-cols-[160px_1fr] border-b border-slate-50 text-sm"><div className="px-4 py-3 font-medium">{nombre}</div><div className="px-2 py-3 text-slate-400">Sin turno todavía</div></div>);
+            }
+            const { left, width } = calcLeftWidth(turno.hora_inicio, turno.hora_fin, nowMs);
+            const durMin = turno.hora_fin ? Math.round((new Date(turno.hora_fin).getTime() - new Date(turno.hora_inicio).getTime()) / 60000) : Math.round((nowMs - new Date(turno.hora_inicio).getTime()) / 60000);
+            const h = Math.floor(durMin / 60);
+            const m = durMin % 60;
+            const label = `${h} h ${m} min`;
+            return (
+              <div key={perfil.id} className="grid grid-cols-[160px_1fr] border-b border-slate-50 text-sm items-center">
+                <div className="px-4 py-3"><div className="font-medium">{nombre}</div><div className="text-xs text-slate-500">{new Date(turno.hora_inicio).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' })} · {label}</div></div>
+                <div className="relative h-6 mx-2 bg-slate-50 rounded">
+                  <div className={`absolute top-0 bottom-0 rounded ${turno.estado === 'abierto' ? 'bg-blue-900/70' : 'bg-blue-900'}`} style={{ left: `${left}%`, width: `${width}%` }} />
+                  <div className="absolute top-0 bottom-0 w-px bg-red-500/60" style={{ left: `${((getLimaHour(new Date(nowMs).toISOString()) - 6) / 14) * 100}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
-
-      <div className="px-4 py-2 bg-[#F8FAFC] border-t border-[#E2E8F0] text-[11px] font-mono text-[#5A6478]">
-        Ahora, <span className="font-semibold text-[#0F172A]">11:17</span> · Cada marca de la cinta = 1 hora.
-      </div>
+      <div className="px-4 py-2 text-[11px] text-slate-500 border-t"><span className="text-red-600">|</span> Ahora, {nowLabel} . Cada marca de la cinta = 1 hora.</div>
     </div>
   );
 }
+export default GanttTurnos;
