@@ -7,10 +7,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
-  use: {
-    baseURL: 'http://localhost:4173',
-    trace: 'on-first-retry',
-  },
+  use: { baseURL: 'http://localhost:5173' },
   projects: [
     {
       name: 'chromium',
@@ -18,9 +15,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm build && pnpm preview',
-    port: 4173,
-    timeout: 120 * 1000,
+    command: 'pnpm dev --port 5173',
+    url: 'http://localhost:5173',
     reuseExistingServer: !process.env.CI,
   },
 });

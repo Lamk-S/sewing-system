@@ -1,31 +1,32 @@
 import { createContext } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 
-export type RolUsuario = 'admin' | 'trabajador';
-
-export interface Perfil {
+export interface PerfilAuth {
   id: string;
   nombres: string;
   apellidos: string;
-  email?: string | null;
-  telefono?: string | null;
-  rol: RolUsuario;
-  activo?: boolean;
-  creado_en?: string;
+  email: string | null;
+  rol: 'admin' | 'trabajador';
 }
 
-export interface AuthContextType {
+export interface AuthContextValue {
   session: Session | null;
   user: User | null;
-  profile: Perfil | null;
+  profile: PerfilAuth | null;
+  role: 'admin' | 'trabajador' | null;
+  loading: boolean;
   isAdmin: boolean;
-  isAuthLoading: boolean;
+  isTrabajador: boolean;
+  signOut: () => Promise<void>;
 }
 
-export const AuthContext = createContext<AuthContextType>({
+export const AuthContext = createContext<AuthContextValue>({
   session: null,
   user: null,
   profile: null,
+  role: null,
+  loading: true,
   isAdmin: false,
-  isAuthLoading: true,
+  isTrabajador: false,
+  signOut: async () => {},
 });

@@ -5,19 +5,14 @@ import { renderWithProviders } from '../../../test/test-utils'
 import TurnoManager from '../TurnoManager'
 import { db } from '../../../shared/lib/db'
 import Dexie from 'dexie'
-import * as AuthProvider from '../../../shared/auth/AuthProvider'
+import * as UseAuthModule from '../../../shared/auth/useAuth'
 import type { Session } from '@supabase/supabase-js'
 import { getLocalDateString } from '../utils/date'
+import type { AuthContextValue } from '../../../shared/auth/auth-context'
 
-vi.mock('../../../shared/auth/AuthProvider', async (importOriginal) => {
-  const actual = await importOriginal()
-  return {
-    ...(actual as object),
-    useAuth: vi.fn(),
-  }
-})
-
-type MockAuthReturn = ReturnType<typeof AuthProvider.useAuth>
+vi.mock('../../../shared/auth/useAuth', () => ({
+  useAuth: vi.fn(),
+}))
 
 describe('TurnoManager (Trabajador)', () => {
   beforeEach(async () => {
@@ -29,14 +24,18 @@ describe('TurnoManager (Trabajador)', () => {
     await Dexie.delete('SewingDB')
     await db.open()
     vi.clearAllMocks()
-    vi.mocked(AuthProvider.useAuth).mockReturnValue({
+    const mockAuth = {
       session: { user: { id: 'worker-123' } } as unknown as Session,
       user: { id: 'worker-123' } as unknown as Session['user'],
-      profile: { id: 'worker-123', role: 'trabajador', nombre: 'Test Worker' } as unknown as ReturnType<typeof AuthProvider.useAuth>['profile'],
-      isAdmin: false,
+      profile: { id: 'worker-123', nombres: 'Test', apellidos: 'Worker', email: 'test@taller.com', rol: 'trabajador' } as AuthContextValue['profile'],
+      role: 'trabajador',
+      loading: false,
       isAuthLoading: false,
+      isAdmin: false,
+      isTrabajador: true,
       signOut: vi.fn(),
-    } as unknown as MockAuthReturn)
+    } as unknown as AuthContextValue
+    vi.mocked(UseAuthModule.useAuth).mockReturnValue(mockAuth)
   })
 
   it('muestra el boton de Iniciar Turno si no hay turnos abiertos', async () => {

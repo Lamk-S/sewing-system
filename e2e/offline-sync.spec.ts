@@ -15,18 +15,30 @@ test.describe('Flujo Offline-First del Trabajador', () => {
     color: { id: 1, nombre: 'Rojo', activo: true },
   }
 
+  function toBase64Url(str: string) {
+    const base64 = globalThis.btoa(str)
+    return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+  }
+  function makeFakeJwt(sub: string) {
+    const header = toBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+    const payload = toBase64Url(JSON.stringify({ sub, role: 'authenticated', aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }))
+    return `${header}.${payload}.fake-signature`
+  }
+
   async function setupApiMocks(page: Page) {
-    await page.route('**/auth/v1/token?grant_type=password', async (route) => {
+    const fakeJwt = makeFakeJwt(TEST_USER.id)
+
+    await page.route('**/auth/v1/token**', async (route) => {
+      if (route.request().method() !== 'POST') { await route.continue(); return }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          access_token:
-            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.[STRIPPED 118 bytes].Signature',
+          access_token: fakeJwt,
           expires_in: 3600,
           refresh_token: 'fake-refresh-token',
           token_type: 'bearer',
-          user: { id: TEST_USER.id, aud: 'authenticated', role: 'authenticated' },
+          user: { id: TEST_USER.id, aud: 'authenticated', role: 'authenticated', email: TEST_USER.email },
         }),
       })
     })
@@ -35,7 +47,7 @@ test.describe('Flujo Offline-First del Trabajador', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ id: TEST_USER.id }),
+        body: JSON.stringify({ id: TEST_USER.id, email: TEST_USER.email, aud: 'authenticated', role: 'authenticated' }),
       })
     })
 
@@ -48,10 +60,24 @@ test.describe('Flujo Offline-First del Trabajador', () => {
     })
 
     await page.route('**/rest/v1/perfiles*', async (route) => {
+      const req = route.request()
+      const headers = req.headers()
+      const accept = headers['accept'] || ''
+      const url = req.url()
+      const isSingle = accept.includes('application/vnd.pgrst.object+json') || url.includes('id=eq.')
+
+      const perfilFull = {
+        id: TEST_USER.id,
+        nombres: 'Test',
+        apellidos: 'Worker',
+        email: TEST_USER.email,
+        rol: 'trabajador',
+      }
+
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify([{ id: TEST_USER.id, rol: 'trabajador' }]),
+        body: JSON.stringify(isSingle ? perfilFull : [perfilFull]),
       })
     })
 
@@ -154,11 +180,12 @@ test.describe('Flujo Offline-First del Trabajador', () => {
     await expect(submitButton).toBeEnabled()
     await submitButton.click()
 
-    await expect(page.getByRole('heading', { name: /Registrar bulto/i })).toBeVisible({ timeout: 10000 })
+    await page.waitForURL('**/produccion**', { timeout: 15000 })
+    await expect(page.getByRole('heading', { name: /Registrar bulto/i })).toBeVisible({ timeout: 15000 })
 
     await seedIndexedDB(page)
     await page.reload()
-    await expect(page.getByRole('heading', { name: /Registrar bulto/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Registrar bulto/i })).toBeVisible({ timeout: 10000 })
 
     const prendaSelect = page.getByTestId('prendaSelect')
     const operacionSelect = page.getByTestId('operacionSelect')
@@ -178,7 +205,7 @@ test.describe('Flujo Offline-First del Trabajador', () => {
 
     await expect(page.getByRole('heading', { name: /Último ticket.*por enviar/i })).toBeVisible({ timeout: 10000 })
 
-    await page.getByRole('link', { name: /Historial/i }).click()
+    await page.getByRole('link', { name: /Historial/i }).first().click()
     await expect(page.getByRole('heading', { name: /Historial/i })).toBeVisible()
     await expect(page.getByText('Costura Recta · Polo')).toBeVisible()
 

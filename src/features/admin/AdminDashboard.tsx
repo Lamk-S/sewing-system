@@ -1,106 +1,141 @@
-import { useMemo, useState } from 'react'
-import { useAdminTaller, type Period } from '../../shared/hooks/useAdmin'
-import { Link } from 'react-router-dom'
-import type { RankingOperario, TallerEnTurno, TallerAnomalo } from '../../shared/hooks/useAdmin'
-import type { ExportLiquidacionInput } from './utils/exportLiquidacionExcel'
+import { useState, useEffect, useMemo } from 'react';
+import { useTallerDashboard, getRangeForPreset, type RangePreset } from '../../shared/hooks/useAdmin';
+import { exportLiquidacionExcel } from './utils/exportLiquidacionExcel';
+import { Link } from 'react-router-dom';
 
-export default function AdminDashboard() {
-  const [period, setPeriod] = useState<Period>('7d')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+function formatRangeLabel(desde: string, hasta: string): string {
+  if (desde === hasta) return new Date(desde + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'long' });
+  const d1 = new Date(desde + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
+  const d2 = new Date(hasta + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' });
+  return `${d1} al ${d2}`;
+}
 
-  const { data, isLoading, refetch } = useAdminTaller(period, from, to)
+export function AdminDashboard() {
+  const [preset, setPreset] = useState<RangePreset>('7dias');
+  const range = useMemo(() => getRangeForPreset(preset), [preset]);
+  const { totalOperarios, totalPiezas, totalImporte, produccionPorOperario, enTurnoAhora, paraRevisar, loading, error, refetch, lastUpdated } = useTallerDashboard(range);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
-  const totalOperarios = data?.ranking.length ?? 0
-  const totalPiezas = useMemo(() => data?.ranking.reduce((acc, cur) => acc + cur.piezas, 0) ?? 0, [data])
-  const totalImporte = useMemo(() => data?.ranking.reduce((acc, cur) => acc + cur.importe, 0) ?? 0, [data])
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
 
-  const exportLiquidacion = async () => {
-    const mod = await import('./utils/exportLiquidacionExcel')
-    const input: ExportLiquidacionInput = { ranking: data?.ranking ?? [] }
-    await mod.exportLiquidacionExcel(input)
+  const minutesAgo = useMemo(() => {
+    if (!lastUpdated) return 0;
+    return Math.round((nowTick - lastUpdated.getTime()) / 60000);
+  }, [nowTick, lastUpdated]);
+
+  const maxImporte = Math.max(...produccionPorOperario.map((p) => p.importe), 1);
+
+  const handleExport = async () => {
+    await exportLiquidacionExcel({
+      registros: [],
+      resumen: produccionPorOperario.map((p) => ({ trabajadorId: p.trabajadorId, nombre: p.nombre, piezas: p.piezas, importe: p.importe, horas: p.horas, porHora: p.porHora })),
+      rangoLabel: formatRangeLabel(range.desde, range.hasta),
+      fileName: `liquidacion-${range.desde}_a_${range.hasta}.xlsx`,
+    });
+  };
+
+  if (loading) {
+    return (
+      <div className="p-6">
+        <div className="animate-pulse space-y-4">
+          <div className="h-8 bg-slate-200 rounded w-32" />
+          <div className="h-20 bg-slate-200 rounded" />
+          <div className="grid grid-cols-3 gap-4">
+            <div className="h-64 bg-slate-200 rounded col-span-2" />
+            <div className="h-64 bg-slate-200 rounded" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  const periodButtons: { key: Period; label: string }[] = [
-    { key: 'hoy', label: 'Hoy' },
-    { key: '7d', label: '7 días' },
-    { key: '30d', label: '30 días' },
-  ]
+  if (error) {
+    return (
+      <div className="p-6">
+        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-sm">
+          <p className="font-medium text-red-800">Error cargando taller</p>
+          <p className="text-red-600 mt-1">{error}</p>
+          <button onClick={() => refetch()} className="mt-4 px-4 py-2 bg-blue-900 text-white rounded-lg text-sm">Reintentar</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 lg:px-8 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h1 className="text-[22px] font-semibold tracking-tight">Taller</h1>
+    <div className="p-4 lg:p-6 max-w-350 mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Taller</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {formatRangeLabel(range.desde, range.hasta)} · actualizado hace {minutesAgo} min{' '}
+            <button onClick={() => refetch()} className="ml-2 px-3 py-1 text-xs border border-slate-200 rounded-full hover:bg-slate-50">Actualizar</button>
+          </p>
+        </div>
         <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border border-[#E2E8F0] bg-white p-1">
-            {periodButtons.map((o) => (
-              <button key={o.key} onClick={() => setPeriod(o.key)} className={`px-3 py-1.5 rounded-md text-[13px] font-medium ${period === o.key ? 'bg-[#1E3A5F] text-white' : 'text-[#475569] hover:text-[#0F172A]'}`}>{o.label}</button>
-            ))}
-            <button onClick={() => setPeriod('custom')} className={`px-3 py-1.5 rounded-md text-[13px] font-medium ${period === 'custom' ? 'bg-[#1E3A5F] text-white' : 'text-[#475569]'}`}>Elegir fechas…</button>
-          </div>
-          <button onClick={exportLiquidacion} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px] font-semibold">↓ Exportar liquidación</button>
+          {(['hoy', '7dias', '30dias'] as RangePreset[]).map((p) => (
+            <button key={p} onClick={() => setPreset(p)} className={`px-3 py-1.5 text-sm rounded-full border transition ${preset === p ? 'bg-blue-900 text-white border-blue-900' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{p === 'hoy' ? 'Hoy' : p === '7dias' ? '7 días' : '30 días'}</button>
+          ))}
+          <button onClick={handleExport} className="ml-2 px-4 py-2 text-sm bg-blue-900 text-white rounded-lg hover:bg-blue-800 flex items-center gap-2"><span>↓</span> Exportar liquidación</button>
         </div>
       </div>
 
-      {period === 'custom' && (
-        <div className="flex gap-2 mb-4">
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-[13px]" />
-        </div>
-      )}
-
-      <div className="flex items-center gap-2 text-[12px] text-[#5A6478] mb-3">
-        <span>{data?.rangoLabel ?? '—'} · actualizado hace 2 min</span>
-        <button onClick={() => refetch()} className="px-2 py-1 rounded border border-[#E2E8F0] bg-white text-[12px]">Actualizar</button>
+      <div className="mb-6">
+        <p className="text-[15px]"><span className="font-semibold">{totalOperarios} operarios con producción</span>, <span className="font-semibold">{totalPiezas.toLocaleString()} piezas</span> confeccionadas y <span className="font-semibold bg-yellow-100 px-1">${totalImporte.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span> por pagar.</p>
+        <p className="text-xs text-slate-500 mt-1">Importes con la tarifa registrada en cada ticket. Los tickets que aún están en el equipo de un operario no se cuentan.</p>
       </div>
 
-      <h2 className="text-[18px] md:text-[20px] font-semibold leading-tight max-w-3xl">
-        {totalOperarios} operarios con producción, {totalPiezas.toLocaleString()} piezas confeccionadas y <span className="bg-[#E1E9F3] px-1 rounded">${totalImporte.toFixed(2)}</span> por pagar.
-      </h2>
-
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6">
-        <div className="bg-white rounded-xl border border-[#E2E8F0]">
-          <div className="flex items-center justify-between px-5 py-3 border-b border-[#E2E8F0]">
-            <h3 className="text-[14px] font-semibold">Producción por operario</h3>
-            <Link to="/admin/operarios" className="text-[12px] font-medium text-[#1E3A5F] hover:underline">Ver ranking y eficiencia →</Link>
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+        <div className="bg-white rounded-xl border border-slate-200">
+          <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center">
+            <h2 className="font-semibold text-sm">Producción por operario</h2>
+            <Link to="/admin/operarios" className="text-xs text-blue-900 hover:underline">Ver ranking y eficiencia →</Link>
           </div>
-          <div className="px-5 py-3">
-            <div className="grid grid-cols-[24px_1fr_100px_60px_60px] text-[11px] font-mono text-[#5A6478] uppercase tracking-wider border-b border-[#E2E8F0] pb-2">
-              <span>#</span><span>Operario</span><span className="text-right">Importe</span><span className="text-right">Piezas</span><span className="text-right">$/hora</span>
-            </div>
-            {isLoading ? <p className="py-8 text-center text-[13px] text-[#5A6478]">Cargando…</p> : data?.ranking.map((r: RankingOperario, i: number) => (
-              <div key={r.id} className="grid grid-cols-[24px_1fr_100px_60px_60px] items-center py-2.5 border-b border-dashed border-[#E2E8F0] last:border-0">
-                <span className="text-[13px] text-[#5A6478]">{i + 1}</span>
-                <span className="text-[13px] font-medium">{r.nombre}</span>
-                <div className="flex items-center gap-2 justify-end">
-                  <div className="hidden md:block w-30 h-2.5 rounded-full bg-[#F1F5F9] overflow-hidden"><div className="h-full bg-[#1E3A5F]" style={{ width: `${Math.min(100, (r.importe / 500) * 100)}%` }} /></div>
-                  <span className="text-[13px] font-mono font-semibold tabular-nums">${r.importe.toFixed(2)}</span>
-                </div>
-                <span className="text-right text-[13px] tabular-nums">{r.piezas.toLocaleString()}</span>
-                <span className="text-right text-[13px] font-semibold">${r.sHora.toFixed(2)}</span>
+          <div className="p-2">
+            {produccionPorOperario.length === 0 ? (
+              <div className="py-16 text-center text-sm text-slate-500">Sin producción en este período</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-[11px] text-slate-400">
+                    <tr><th className="text-left font-normal px-3 py-2">#</th><th className="text-left font-normal px-3 py-2">OPERARIO</th><th className="text-left font-normal px-3 py-2">IMPORTE</th><th className="text-right font-normal px-3 py-2">PIEZAS</th><th className="text-right font-normal px-3 py-2">$/HORA</th></tr>
+                  </thead>
+                  <tbody>
+                    {produccionPorOperario.map((op, idx) => {
+                      const width = (op.importe / maxImporte) * 100;
+                      return (
+                        <tr key={op.trabajadorId} className="border-t border-slate-50">
+                          <td className="px-3 py-3 text-slate-500">{idx + 1}</td>
+                          <td className="px-3 py-3 font-medium">{op.nombre}</td>
+                          <td className="px-3 py-3"><div className="flex items-center gap-3"><div className="h-2 bg-blue-900 rounded" style={{ width: `${Math.max(8, width)}%`, maxWidth: 160 }} /><span className="font-mono text-xs">${op.importe.toFixed(2)}</span></div></td>
+                          <td className="px-3 py-3 text-right">{op.piezas.toLocaleString()}</td>
+                          <td className="px-3 py-3 text-right font-mono">${op.porHora.toFixed(2)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            ))}
+            )}
+            <p className="text-[11px] text-slate-500 px-5 py-3">Cada marca de la cinta equivale a $50. $/hora = lo ganado en el día ÷ horas de turnos cerrados; los días con turno abierto no entran.</p>
           </div>
         </div>
+
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-[#E2E8F0] p-4">
-            <div className="flex items-center justify-between mb-3"><h3 className="text-[14px] font-semibold">En turno ahora</h3><span className="text-[12px] text-[#5A6478]">{data?.enTurno.length ?? 0} de {totalOperarios}</span></div>
-            <div className="space-y-3">
-              {(data?.enTurno ?? []).length ? (data?.enTurno ?? []).map((t: TallerEnTurno) => (
-                <div key={t.trabajador_id} className="flex items-center justify-between"><div><p className="text-[13px] font-semibold">{t.nombre}</p><p className="text-[11px] text-[#5A6478]">desde {t.hora}</p></div><span className="text-[12px] font-mono">{t.duracion}</span></div>
-              )) : <p className="text-[12px] text-[#5A6478]">Nadie en turno</p>}
-            </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-5">
+            <div className="flex justify-between items-center mb-4"><h3 className="font-semibold text-sm">En turno ahora</h3><span className="text-xs text-slate-500">{enTurnoAhora.length} de {totalOperarios || 0}</span></div>
+            {enTurnoAhora.length === 0 ? <p className="text-sm text-slate-500">Nadie en turno</p> : <div className="space-y-4">{enTurnoAhora.map((t) => (<div key={t.trabajadorId} className="flex justify-between"><div><p className="text-sm font-medium">{t.nombre}</p><p className="text-xs text-slate-500">desde {t.desdeLabel}</p></div><span className="text-xs font-mono">{t.duracionLabel}</span></div>))}</div>}
+            <Link to="/admin/turnos" className="inline-block mt-4 text-xs text-blue-900 hover:underline">Abrir monitor de turnos →</Link>
           </div>
-          <div className="bg-white rounded-xl border border-[#E2E8F0] p-4">
-            <div className="flex items-center justify-between mb-3"><h3 className="text-[14px] font-semibold">Para revisar</h3><span className="text-[12px] text-[#5A6478]">{data?.anomalos.length ?? 0}</span></div>
-            <div className="space-y-2">
-              {(data?.anomalos ?? []).length ? (data?.anomalos ?? []).map((a: TallerAnomalo) => (
-                <div key={a.id} className="text-[12px]"><p className="font-medium text-[#B45309]">⚠ {a.tipo}</p><p className="text-[#475569]">{a.nombre} · {a.detalle}</p></div>
-              )) : <p className="text-[12px] text-[#5A6478]">Sin anomalías</p>}
-            </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-5">
+            <div className="flex justify-between items-center mb-4"><h3 className="font-semibold text-sm">Para revisar</h3><span className="text-xs bg-slate-100 px-2 py-0.5 rounded-full">{paraRevisar.length}</span></div>
+            {paraRevisar.length === 0 ? <p className="text-sm text-slate-500">Todo en orden</p> : <div className="space-y-3">{paraRevisar.map((r) => (<div key={r.id} className="text-sm"><p className={`text-xs ${r.motivo === 'mas_12h' ? 'text-amber-700' : 'text-red-700'} flex items-center gap-1`}><span>⚠</span> {r.label}</p><p className="text-xs text-slate-600 mt-1">{r.detalle}</p></div>))}</div>}
           </div>
         </div>
       </div>
     </div>
-  )
+  );
 }
+export default AdminDashboard;

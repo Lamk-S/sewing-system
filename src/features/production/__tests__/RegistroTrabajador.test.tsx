@@ -4,24 +4,23 @@ import { renderWithProviders } from '../../../test/test-utils'
 import RegistroTrabajador from '../RegistroTrabajador'
 import { db } from '../../../shared/lib/db'
 import Dexie from 'dexie'
-import * as AuthProvider from '../../../shared/auth/AuthProvider'
+import * as UseAuthModule from '../../../shared/auth/useAuth'
 import { toast } from 'sonner'
 import type { Session } from '@supabase/supabase-js'
 import { getLocalDateString } from '../utils/date'
 import type { Database } from '../../../types/supabase'
+import type { AuthContextValue } from '../../../shared/auth/auth-context'
 
 type PrendaRow = Database['public']['Tables']['prendas']['Row']
 type OperacionRow = Database['public']['Tables']['operaciones']['Row']
 type ColorRow = Database['public']['Tables']['colores']['Row']
 
-vi.mock('../../../shared/auth/AuthProvider', async (importOriginal) => ({
-  ...(await importOriginal() as object),
+vi.mock('../../../shared/auth/useAuth', () => ({
   useAuth: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const HOY = getLocalDateString(new Date())
-type MockAuthReturn = ReturnType<typeof AuthProvider.useAuth>
 
 describe('RegistroTrabajador', () => {
   beforeEach(async () => {
@@ -29,14 +28,18 @@ describe('RegistroTrabajador', () => {
     await Dexie.delete('SewingDB')
     await db.open()
     vi.clearAllMocks()
-    vi.mocked(AuthProvider.useAuth).mockReturnValue({
+    const mockAuth = {
       session: { user: { id: 'worker-123' } } as unknown as Session,
       user: { id: 'worker-123' } as unknown as Session['user'],
-      profile: { id: 'worker-123', role: 'trabajador', nombre: 'Test Worker' } as unknown as ReturnType<typeof AuthProvider.useAuth>['profile'],
-      isAdmin: false,
+      profile: { id: 'worker-123', nombres: 'Test', apellidos: 'Worker', email: 'test@taller.com', rol: 'trabajador' } as AuthContextValue['profile'],
+      role: 'trabajador',
+      loading: false,
       isAuthLoading: false,
+      isAdmin: false,
+      isTrabajador: true,
       signOut: vi.fn(),
-    } as unknown as MockAuthReturn)
+    } as unknown as AuthContextValue
+    vi.mocked(UseAuthModule.useAuth).mockReturnValue(mockAuth)
   })
 
   it('bloquea registro si no hay turno activo', async () => {
