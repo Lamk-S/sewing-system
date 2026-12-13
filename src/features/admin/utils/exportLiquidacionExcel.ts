@@ -1,75 +1,99 @@
-import type { RankingOperario, RegistrosResult } from '../../../shared/hooks/useAdmin'
+import type { Database } from '../../../types/supabase';
 
-export interface RegistroExport {
-  created_at?: string | null
-  trabajador?: string
-  prenda?: string
-  operacion?: string
-  color?: string
-  talla?: string
-  lote?: string | null
-  cantidad: number
-  precio_aplicado: number
+type RegistroRow = Database['public']['Tables']['registros_produccion']['Row'];
+type RegistroExport = RegistroRow & {
+  trabajador?: { nombres: string; apellidos: string } | null;
+  operacion?: { nombre: string; prenda?: { nombre: string; codigo: string } | null } | null;
+  color?: { nombre: string } | null;
+};
+
+type ResumenOperario = { trabajadorId: string; nombre: string; piezas: number; importe: number; horas: number; porHora: number };
+
+function toNumber(v: number | string | null | undefined): number {
+  if (v == null) return 0;
+  return typeof v === 'number' ? v : Number(v) || 0;
 }
 
-export type ExportLiquidacionInput =
-  | RegistroExport[]
-  | { ranking: RankingOperario[] }
-  | RegistrosResult
-  | undefined
-
-export async function exportLiquidacionExcel(
-  input: ExportLiquidacionInput,
-  esDetalle = false
-): Promise<void> {
-  if (!input) return
-
-  const XLSX = await import('xlsx')
-  const wb = XLSX.utils.book_new()
-
-  if (!Array.isArray(input) && 'ranking' in input) {
-    const rows = input.ranking.map((r, idx) => ({
-      '#': idx + 1,
-      Operario: r.nombre,
-      Piezas: r.piezas,
-      Horas: Number(r.horas.toFixed(2)),
-      'Tarifa ($/h)': Number(r.sHora.toFixed(2)),
-      'Importe ($)': Number(r.importe.toFixed(2)),
-    }))
-    const ws = XLSX.utils.json_to_sheet(rows)
-    XLSX.utils.book_append_sheet(wb, ws, 'Liquidacion')
-    XLSX.writeFile(wb, `liquidacion-taller-${new Date().toISOString().slice(0, 10)}.xlsx`)
-    return
+function buildCSV(rows: RegistroExport[], resumen: ResumenOperario[], rangoLabel: string): string {
+  const lines: string[] = [];
+  lines.push(`Liquidación - ${rangoLabel}`);
+  lines.push('');
+  lines.push('Resumen por operario');
+  lines.push('Operario,Piezas,Importe,Horas,$/Hora');
+  for (const r of resumen) {
+    lines.push(`${r.nombre},${r.piezas},${r.importe.toFixed(2)},${r.horas.toFixed(2)},${r.porHora.toFixed(2)}`);
   }
-
-  const rawRows: RegistroExport[] = Array.isArray(input)
-    ? input
-    : (input.rows ?? []).map((r) => ({
-        created_at: r.created_at,
-        trabajador: `${r.perfiles?.nombres ?? ''} ${r.perfiles?.apellidos ?? ''}`.trim(),
-        prenda: r.operaciones?.prendas?.nombre ?? '',
-        operacion: r.operaciones?.nombre ?? '',
-        color: r.colores?.nombre ?? '',
-        talla: r.talla,
-        lote: r.lote ?? '',
-        cantidad: r.cantidad,
-        precio_aplicado: Number(r.precio_aplicado),
-      }))
-
-  const sheetRows = rawRows.map((r) => ({
-    Fecha: r.created_at ? new Date(r.created_at).toLocaleString('es-PE') : '',
-    Operario: r.trabajador ?? '',
-    Prenda: r.prenda ?? '',
-    Operacion: r.operacion ?? '',
-    Color: r.color ?? '',
-    Talla: r.talla ?? '',
-    Lote: r.lote ?? '',
-    Piezas: r.cantidad,
-    Tarifa: r.precio_aplicado,
-    Importe: Number((r.cantidad * r.precio_aplicado).toFixed(2)),
-  }))
-
-  const ws = XLSX.utils.json_to_sheet(sheetRows)
-  XLSX.utils.book_append_sheet(wb, ws, esDetalle ? 'Registros' : 'Liquidacion')
-  XLSX.writeFile(wb, `registros-produccion-${new Date().toISOString().slice(0, 10)}.xlsx`)
+  lines.push('');
+  lines.push('Detalle de tickets');
+  lines.push('Fecha,Operario,Prenda,Operación,Color,Talla,Lote,Piezas,Tarifa,Importe');
+  for (const reg of rows) {
+    const trabajadorId = reg.trabajador_id;
+    if (!trabajadorId) continue;
+    const operario = reg.trabajador ? `${reg.trabajador.nombres} ${reg.trabajador.apellidos}`.trim() : trabajadorId;
+    const prenda = reg.operacion?.prenda ? `${reg.operacion.prenda.codigo} ${reg.operacion.prenda.nombre}` : '';
+    const op = reg.operacion?.nombre ?? '';
+    const color = reg.color?.nombre ?? '';
+    const cantidad = toNumber(reg.cantidad);
+    const tarifa = toNumber(reg.precio_aplicado);
+    const importe = cantidad * tarifa;
+    lines.push(`${reg.fecha_trabajo},${operario},${prenda},${op},${color},${reg.talla},${reg.lote ?? ''},${cantidad},${tarifa},${importe.toFixed(2)}`);
+  }
+  return lines.join('\n');
 }
+
+export async function exportLiquidacionExcel(params: { registros: RegistroExport[]; resumen: ResumenOperario[]; rangoLabel: string; fileName?: string }) {
+  const { registros, resumen, rangoLabel, fileName } = params;
+  const safeName = fileName ?? `liquidacion-${rangoLabel.replace(/\s+/g, '-')}.xlsx`;
+
+  try {
+    const xlsxMod = await import(/* @vite-ignore */ 'xlsx');
+    const XLSX = (xlsxMod as { default?: unknown }).default ?? xlsxMod;
+    // @ts-expect-error dynamic xlsx
+    const wb = XLSX.utils.book_new();
+    const resumenRows = [
+      ['Operario', 'Piezas', 'Importe', 'Horas', '$/Hora'],
+      ...resumen.map((r) => [r.nombre, r.piezas, r.importe, r.horas, r.porHora]),
+      [],
+      ['Total', resumen.reduce((a, b) => a + b.piezas, 0), resumen.reduce((a, b) => a + b.importe, 0), '', ''],
+    ];
+    // @ts-expect-error dynamic
+    const wsResumen = XLSX.utils.aoa_to_sheet(resumenRows);
+    // @ts-expect-error dynamic
+    XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen');
+
+    const detalleRows = [
+      ['Fecha', 'Operario', 'Prenda', 'Operación', 'Color', 'Talla', 'Lote', 'Piezas', 'Tarifa', 'Importe'],
+      ...registros.map((reg) => {
+        const tid = reg.trabajador_id;
+        if (!tid) return [''];
+        const operario = reg.trabajador ? `${reg.trabajador.nombres} ${reg.trabajador.apellidos}`.trim() : tid;
+        const prenda = reg.operacion?.prenda ? `${reg.operacion.prenda.codigo} ${reg.operacion.prenda.nombre}` : '';
+        const cantidad = toNumber(reg.cantidad);
+        const tarifa = toNumber(reg.precio_aplicado);
+        return [reg.fecha_trabajo, operario, prenda, reg.operacion?.nombre ?? '', reg.color?.nombre ?? '', reg.talla, reg.lote ?? '', cantidad, tarifa, cantidad * tarifa];
+      }),
+    ];
+    // @ts-expect-error dynamic
+    const wsDetalle = XLSX.utils.aoa_to_sheet(detalleRows);
+    // @ts-expect-error dynamic
+    XLSX.utils.book_append_sheet(wb, wsDetalle, 'Detalle');
+    // @ts-expect-error dynamic
+    XLSX.writeFile(wb, safeName);
+    return { format: 'xlsx' as const, fileName: safeName };
+  } catch {
+    const csv = buildCSV(registros, resumen, rangoLabel);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeName.replace(/\.xlsx$/, '.csv');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return { format: 'csv' as const, fileName: a.download };
+  }
+}
+
+export const exportToExcel = exportLiquidacionExcel;
+export default exportLiquidacionExcel;
