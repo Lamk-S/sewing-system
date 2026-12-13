@@ -1,244 +1,71 @@
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '../../../shared/lib/supabase'
-import type { Tables } from '../../../types/supabase'
+import { useState } from 'react';
+import { useOperacionesAdmin, usePrendasAdmin } from '../../../shared/hooks/useAdmin';
+import { supabase } from '../../../shared/lib/supabase';
 
-type PrendaRow = Tables<'prendas'>
-type OperacionRow = Tables<'operaciones'>
+type EditState = { id: number; precio: string; minutos: string } | null;
 
-type PrendaConteo = PrendaRow & { opsCount: number }
+export function OperacionesList() {
+  const { prendas, loading: loadingPrendas, refetch: refetchPrendas } = usePrendasAdmin();
+  const [selectedPrendaId, setSelectedPrendaId] = useState<number | null>(null);
+  const { operaciones, prenda, loading, error, refetch } = useOperacionesAdmin(selectedPrendaId);
+  const [edit, setEdit] = useState<EditState>(null);
+  const [saving, setSaving] = useState(false);
+  const [newOp, setNewOp] = useState(false);
+  const [newData, setNewData] = useState({ nombre: '', precio: '', minutos: '' });
 
-interface EditForm {
-  precio_fijo: string
-  tiempo_estimado_minutos: string
-}
-interface NewForm {
-  nombre: string
-  precio_fijo: string
-  tiempo_estimado_minutos: string
-}
+  if (selectedPrendaId === null && prendas.length > 0) { setSelectedPrendaId(prendas[0].id); }
 
-export default function OperacionesList() {
-  const qc = useQueryClient()
-  const [selectedPrenda, setSelectedPrenda] = useState<PrendaConteo | null>(null)
-  const [editingId, setEditingId] = useState<number | null>(null)
-  const [editForm, setEditForm] = useState<EditForm>({ precio_fijo: '', tiempo_estimado_minutos: '' })
-  const [newOpen, setNewOpen] = useState<boolean>(false)
-  const [newForm, setNewForm] = useState<NewForm>({ nombre: '', precio_fijo: '', tiempo_estimado_minutos: '' })
+  const handleToggleActivo = async (id: number, activoActual: boolean | null) => {
+    setSaving(true);
+    const { error } = await supabase.from('operaciones').update({ activo: !activoActual }).eq('id', id);
+    setSaving(false);
+    if (!error) void refetch();
+  };
 
-  const { data: prendas } = useQuery({
-    queryKey: ['prendas-ops'],
-    queryFn: async (): Promise<PrendaConteo[]> => {
-      const { data: prendasData } = await supabase.from('prendas').select('*').order('codigo').returns<PrendaRow[]>()
-      const { data: opsAll } = await supabase.from('operaciones').select('prenda_id').returns<{ prenda_id: number }[]>()
-      const counts = (opsAll ?? []).reduce<Record<number, number>>((acc, cur) => {
-        acc[cur.prenda_id] = (acc[cur.prenda_id] ?? 0) + 1
-        return acc
-      }, {})
-      const list = (prendasData ?? []).map((p) => ({ ...p, opsCount: counts[p.id] ?? 0 }))
-      if (!selectedPrenda && list[0]) setSelectedPrenda(list[0])
-      return list
-    },
-  })
+  const handleSaveEdit = async () => {
+    if (!edit) return;
+    const precioNum = Number(edit.precio);
+    const minutosNum = Number(edit.minutos);
+    if (Number.isNaN(precioNum) || precioNum < 0) return;
+    if (Number.isNaN(minutosNum) || minutosNum <= 0) return;
+    setSaving(true);
+    const { error } = await supabase.from('operaciones').update({ precio_fijo: precioNum, tiempo_estimado_minutos: minutosNum }).eq('id', edit.id);
+    setSaving(false);
+    if (!error) { setEdit(null); void refetch(); }
+  };
 
-  const { data: ops } = useQuery({
-    queryKey: ['operaciones', selectedPrenda?.id],
-    enabled: !!selectedPrenda?.id,
-    queryFn: async (): Promise<OperacionRow[]> => {
-      const { data } = await supabase.from('operaciones').select('*').eq('prenda_id', selectedPrenda!.id).order('id').returns<OperacionRow[]>()
-      return data ?? []
-    },
-  })
-
-  const toggleActivo = useMutation({
-    mutationFn: async (o: OperacionRow) => {
-      const { error } = await supabase.from('operaciones').update({ activo: !o.activo }).eq('id', o.id)
-      if (error) throw error
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['operaciones'] })
-      qc.invalidateQueries({ queryKey: ['prendas-ops'] })
-    },
-  })
-
-  const saveEdit = async (id: number) => {
-    const precio = parseFloat(editForm.precio_fijo)
-    const minutos = parseFloat(editForm.tiempo_estimado_minutos)
-    if (!(precio > 0) || !(minutos >= 0)) {
-      alert('Precio >0 y minutos >=0')
-      return
-    }
-    const { error } = await supabase.from('operaciones').update({ precio_fijo: precio, tiempo_estimado_minutos: minutos }).eq('id', id)
-    if (error) {
-      alert(error.message)
-      return
-    }
-    setEditingId(null)
-    qc.invalidateQueries({ queryKey: ['operaciones'] })
-  }
-
-  const createOp = async () => {
-    if (!selectedPrenda) return
-    if (!newForm.nombre.trim() || !(parseFloat(newForm.precio_fijo) > 0)) {
-      alert('Nombre y precio requerido')
-      return
-    }
-    const { error } = await supabase.from('operaciones').insert({
-      prenda_id: selectedPrenda.id,
-      nombre: newForm.nombre,
-      precio_fijo: parseFloat(newForm.precio_fijo),
-      tiempo_estimado_minutos: parseFloat(newForm.tiempo_estimado_minutos) || 0,
-    })
-    if (error) {
-      alert(error.message)
-      return
-    }
-    setNewOpen(false)
-    setNewForm({ nombre: '', precio_fijo: '', tiempo_estimado_minutos: '' })
-    qc.invalidateQueries({ queryKey: ['operaciones'] })
-    qc.invalidateQueries({ queryKey: ['prendas-ops'] })
-  }
+  const handleCreate = async () => {
+    if (!selectedPrendaId) return;
+    const precioNum = Number(newData.precio);
+    const minutosNum = Number(newData.minutos);
+    if (!newData.nombre.trim() || Number.isNaN(precioNum) || Number.isNaN(minutosNum)) return;
+    setSaving(true);
+    const { error } = await supabase.from('operaciones').insert({ prenda_id: selectedPrendaId, nombre: newData.nombre.trim(), precio_fijo: precioNum, tiempo_estimado_minutos: minutosNum, activo: true });
+    setSaving(false);
+    if (!error) { setNewOp(false); setNewData({ nombre: '', precio: '', minutos: '' }); void refetch(); void refetchPrendas(); }
+  };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 lg:px-8 py-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-[22px] font-semibold">Operaciones</h1>
-          <p className="text-[12px] text-[#5A6478]">Cada operación pertenece a una prenda y tiene un precio fijo por pieza.</p>
-        </div>
-        <button onClick={() => setNewOpen(true)} className="h-9 px-4 rounded-lg bg-[#1E3A5F] text-white text-[13px]">
-          + Nueva operación
-        </button>
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
-        <div className="space-y-2">
-          <h3 className="text-[12px] font-mono uppercase text-[#5A6478]">Prenda</h3>
-          {(prendas ?? []).map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setSelectedPrenda(p)}
-              className={`w-full text-left p-3 rounded-lg border flex gap-2 ${selectedPrenda?.id === p.id ? 'bg-[#F0F4F9] border-[#1E3A5F]' : 'bg-white border-[#E2E8F0]'}`}
-            >
-              <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#F1F5F9] border h-fit">{p.codigo}</span>
-              <div className="flex-1">
-                <p className="text-[13px] font-medium leading-tight">{p.nombre}</p>
-                <p className="text-[11px] text-[#5A6478]">
-                  {p.opsCount} ops{' '}
-                  {p.opsCount === 0 && (
-                    <span className="ml-1 px-1.5 py-0.5 rounded-full border border-dashed border-[#E3B23C] text-[#B45309]">Sin operaciones</span>
-                  )}
-                </p>
-              </div>
-            </button>
-          ))}
-        </div>
-
-        <div className="bg-white rounded-xl border border-[#E2E8F0]">
-          <div className="px-5 py-3 border-b flex items-center justify-between">
-            <h3 className="text-[14px] font-semibold">
-              {selectedPrenda?.nombre} <span className="text-[11px] font-mono text-[#5A6478]">{selectedPrenda?.codigo}</span>
-            </h3>
-            <span className="text-[11px] text-[#5A6478]">{(ops ?? []).length} operaciones</span>
+    <div className="p-4 lg:p-6 max-w-350 mx-auto">
+      <div className="flex justify-between items-center mb-6"><div><h1 className="text-2xl font-semibold">Operaciones</h1><p className="text-sm text-slate-500 mt-1">Cada operación pertenece a una prenda y tiene un precio fijo por pieza.</p></div><button onClick={() => setNewOp(true)} className="px-4 py-2 text-sm bg-blue-900 text-white rounded-lg hover:bg-blue-800">+ Nueva operación</button></div>
+      <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden h-fit">
+          <div className="px-4 py-3 border-b border-slate-100"><h3 className="text-sm font-semibold">Prenda</h3></div>
+          <div className="divide-y divide-slate-50 max-h-[70vh] overflow-y-auto">
+            {loadingPrendas ? <div className="p-4 text-sm text-slate-500">Cargando...</div> : prendas.map((p) => (<button key={p.id} onClick={() => setSelectedPrendaId(p.id)} className={`w-full text-left px-4 py-3 flex justify-between items-center hover:bg-slate-50 transition ${selectedPrendaId === p.id ? 'bg-blue-900/5 border-l-2 border-l-blue-900' : ''}`}><div><div className="text-xs font-mono text-slate-400">{p.codigo}</div><div className="text-sm font-medium">{p.nombre}</div></div><div className="text-xs">{p.operacionesCount === 0 ? <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px]">Sin operaciones</span> : <span className="text-slate-500">{p.operacionesCount}</span>}</div></button>))}
           </div>
-
-          {newOpen && (
-            <div className="px-5 py-3 border-b bg-[#F8FAFC] grid grid-cols-[1fr_100px_100px_100px] gap-2 items-end">
-              <div>
-                <label className="text-[11px]">Nombre</label>
-                <input value={newForm.nombre} onChange={(e) => setNewForm({ ...newForm, nombre: e.target.value })} className="w-full h-8 px-2 rounded border text-[13px]" />
-              </div>
-              <div>
-                <label className="text-[11px]">Precio</label>
-                <input type="number" step="0.01" value={newForm.precio_fijo} onChange={(e) => setNewForm({ ...newForm, precio_fijo: e.target.value })} className="w-full h-8 px-2 rounded border text-[13px]" />
-              </div>
-              <div>
-                <label className="text-[11px]">Minutos</label>
-                <input type="number" step="0.1" value={newForm.tiempo_estimado_minutos} onChange={(e) => setNewForm({ ...newForm, tiempo_estimado_minutos: e.target.value })} className="w-full h-8 px-2 rounded border text-[13px]" />
-              </div>
-              <div className="flex gap-1">
-                <button onClick={createOp} className="h-8 px-3 rounded bg-[#1E3A5F] text-white text-[12px]">
-                  Crear
-                </button>
-                <button onClick={() => setNewOpen(false)} className="h-8 px-3 rounded border bg-white text-[12px]">
-                  Cancelar
-                </button>
-              </div>
-            </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          {selectedPrendaId === null ? <div className="p-12 text-center text-sm text-slate-500">Selecciona una prenda</div> : loading ? <div className="p-12 text-center"><div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-blue-900 border-t-transparent" /></div> : error ? <div className="p-8 text-sm text-red-600">{error}</div> : (
+            <>
+              <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center"><div><h2 className="font-semibold">{prenda ? `${prenda.nombre} (${prenda.codigo})` : 'Prenda'} - {operaciones.length} operaciones · {operaciones.filter((o) => o.activo).length} activas</h2></div></div>
+              <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-[11px] text-slate-400"><tr><th className="text-left font-normal px-4 py-3">OPERACIÓN</th><th className="text-right font-normal px-4 py-3">PRECIO POR PIEZA</th><th className="text-right font-normal px-4 py-3">MINUTOS</th><th className="text-right font-normal px-4 py-3">$ POR MINUTO</th><th className="text-center font-normal px-4 py-3">ESTADO</th><th className="text-right font-normal px-4 py-3"></th></tr></thead><tbody>{operaciones.map((op) => { const isEditing = edit?.id === op.id; const porMin = op.tiempo_estimado_minutos > 0 ? op.precio_fijo / op.tiempo_estimado_minutos : 0; return (<tr key={op.id} className="border-t border-slate-50"><td className="px-4 py-3 font-medium">{op.nombre}</td><td className="px-4 py-3 text-right">{isEditing ? <input value={edit.precio} onChange={(e) => setEdit({ ...edit, precio: e.target.value })} className="w-20 text-right px-2 py-1 border border-slate-200 rounded-lg text-sm" /> : <span className="font-mono">${op.precio_fijo.toFixed(2)}</span>}</td><td className="px-4 py-3 text-right">{isEditing ? <input value={edit.minutos} onChange={(e) => setEdit({ ...edit, minutos: e.target.value })} className="w-16 text-right px-2 py-1 border border-slate-200 rounded-lg text-sm" /> : <span>{op.tiempo_estimado_minutos.toFixed(1)}</span>}</td><td className="px-4 py-3 text-right font-mono text-xs">${porMin.toFixed(2)}</td><td className="px-4 py-3 text-center"><span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border ${op.activo ? 'bg-green-50 text-green-700 border-green-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>{op.activo ? '✓ Activa' : 'Inactiva'}</span></td><td className="px-4 py-3 text-right">{isEditing ? <div className="flex justify-end gap-2"><button disabled={saving} onClick={handleSaveEdit} className="px-3 py-1 text-xs bg-blue-900 text-white rounded-lg disabled:opacity-50">Guardar</button><button onClick={() => setEdit(null)} className="px-3 py-1 text-xs border border-slate-200 rounded-lg">Cancelar</button></div> : <div className="flex justify-end gap-2"><button onClick={() => setEdit({ id: op.id, precio: String(op.precio_fijo), minutos: String(op.tiempo_estimado_minutos) })} className="px-3 py-1 text-xs border border-slate-200 rounded-lg hover:bg-slate-50">Editar</button><button disabled={saving} onClick={() => handleToggleActivo(op.id, op.activo)} className="px-3 py-1 text-xs border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50">{op.activo ? 'Desactivar' : 'Activar'}</button></div>}</td></tr>); })}{newOp && (<tr className="border-t-2 border-blue-900/20 bg-blue-900/5"><td className="px-4 py-3"><input value={newData.nombre} onChange={(e) => setNewData({ ...newData, nombre: e.target.value })} placeholder="Nombre operación" className="w-full px-2 py-1 border border-slate-200 rounded-lg text-sm" /></td><td className="px-4 py-3 text-right"><input value={newData.precio} onChange={(e) => setNewData({ ...newData, precio: e.target.value })} placeholder="0.08" className="w-20 text-right px-2 py-1 border border-slate-200 rounded-lg text-sm" /></td><td className="px-4 py-3 text-right"><input value={newData.minutos} onChange={(e) => setNewData({ ...newData, minutos: e.target.value })} placeholder="1.0" className="w-16 text-right px-2 py-1 border border-slate-200 rounded-lg text-sm" /></td><td className="px-4 py-3"></td><td className="px-4 py-3"></td><td className="px-4 py-3 text-right"><div className="flex justify-end gap-2"><button disabled={saving} onClick={handleCreate} className="px-3 py-1 text-xs bg-blue-900 text-white rounded-lg">Guardar</button><button onClick={() => setNewOp(false)} className="px-3 py-1 text-xs border border-slate-200 rounded-lg">Cancelar</button></div></td></tr>)}</tbody></table></div>
+              <div className="px-6 py-3 bg-blue-50/50 border-t border-slate-100 text-[11px] text-slate-600 flex gap-2"><span>ⓘ</span><span>Al guardar un precio nuevo, se aplica a los bultos que se registren desde ese momento. Una operación inactiva deja de ofrecerse a los operarios; sus registros anteriores se conservan.</span></div>
+            </>
           )}
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
-              <thead className="text-[11px] font-mono text-[#5A6478] uppercase border-b">
-                <tr>
-                  <th className="text-left px-5 py-2">Operación</th>
-                  <th className="text-right">Precio por pieza</th>
-                  <th className="text-right">Minutos</th>
-                  <th className="text-right">$ por minuto</th>
-                  <th className="text-right">Estado</th>
-                  <th className="text-right pr-5"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {(ops ?? []).map((o) => {
-                  const porMin = o.tiempo_estimado_minutos > 0 ? (Number(o.precio_fijo) / Number(o.tiempo_estimado_minutos)).toFixed(2) : '—'
-                  const isEditing = editingId === o.id
-                  return (
-                    <tr key={o.id} className="border-b last:border-0">
-                      <td className="px-5 py-2.5 font-medium">{o.nombre}</td>
-                      <td className="text-right">
-                        {isEditing ? (
-                          <input value={editForm.precio_fijo} onChange={(e) => setEditForm({ ...editForm, precio_fijo: e.target.value })} className="w-20 h-8 px-2 rounded border text-right" />
-                        ) : (
-                          <span className="font-mono">${Number(o.precio_fijo).toFixed(2)}</span>
-                        )}
-                      </td>
-                      <td className="text-right">
-                        {isEditing ? (
-                          <input value={editForm.tiempo_estimado_minutos} onChange={(e) => setEditForm({ ...editForm, tiempo_estimado_minutos: e.target.value })} className="w-16 h-8 px-2 rounded border text-right" />
-                        ) : (
-                          <span className="font-mono">{Number(o.tiempo_estimado_minutos).toFixed(1)}</span>
-                        )}
-                      </td>
-                      <td className="text-right font-mono text-[#5A6478]">${porMin}</td>
-                      <td className="text-right">
-                        <span className={`px-2 py-1 rounded-full text-[11px] border ${o.activo ? 'bg-[#D1FAE5] border-[#6EE7B7] text-[#047857]' : 'bg-[#F1F5F9] border-[#E2E8F0]'}`}>{o.activo ? 'Activa' : 'Inactiva'}</span>
-                      </td>
-                      <td className="text-right pr-5">
-                        {isEditing ? (
-                          <span className="flex justify-end gap-1">
-                            <button onClick={() => saveEdit(o.id)} className="px-3 py-1 rounded bg-[#1E3A5F] text-white text-[12px]">
-                              Guardar
-                            </button>
-                            <button onClick={() => setEditingId(null)} className="px-3 py-1 rounded border bg-white text-[12px]">
-                              Cancelar
-                            </button>
-                          </span>
-                        ) : (
-                          <span className="flex justify-end gap-1">
-                            <button
-                              onClick={() => {
-                                setEditingId(o.id)
-                                setEditForm({ precio_fijo: String(o.precio_fijo), tiempo_estimado_minutos: String(o.tiempo_estimado_minutos) })
-                              }}
-                              className="px-3 py-1 rounded border bg-white text-[12px]"
-                            >
-                              Editar
-                            </button>
-                            <button onClick={() => toggleActivo.mutate(o)} className="px-3 py-1 rounded border bg-white text-[12px]">
-                              {o.activo ? 'Desactivar' : 'Activar'}
-                            </button>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
         </div>
       </div>
     </div>
-  )
+  );
 }
+export default OperacionesList;
