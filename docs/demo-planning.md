@@ -1,66 +1,60 @@
 # Plan de Implementación: Live Demo
 
-Este documento establece la arquitectura y los requisitos de infraestructura necesarios para desplegar una versión de demostración pública (Live Demo) de LamkSew.
+## 1. Decisión / Componente
+**Entorno Aislado de Demostración Efímera con Auto-Reset y Protección Anti-Abuso**
 
-Actualmente, no se expone una demo viva en el repositorio público para proteger la integridad de los datos, evitar el abuso de la capa gratuita de infraestructura y mantener la seguridad del modelo de datos base.
+## 2. Problema que resuelve (Research)
+Exponer la base de datos de producción o desarrollo en un repositorio público compromete la integridad de las liquidaciones reales y permite que scripts automatizados saturen la cuota gratuita de Supabase. Se requiere una demo reproducible que permita evaluar tanto el flujo offline-first del operario como la auditoría administrativa.
 
-## 1. Requisitos de Infraestructura (Demo Environment)
+## 3. Flujo y Estados (Architect)
 
-Para habilitar la demo sin riesgos, se requiere levantar un entorno totalmente aislado:
-- **Hosting Frontend:** Vercel o Netlify (desplegado desde una rama específica o variable de entorno `VITE_APP_ENV=demo`).
-- **BaaS:** Un proyecto de Supabase separado del entorno de desarrollo y producción.
+```mermaid
+flowchart TD
+    A[Cron Diario 00:00 America/Lima] --> B[TRUNCATE registros_produccion, turnos RESTART IDENTITY]
+    B --> C[Restaura Seed Oficial: 12 colores, 7 prendas, 31 operaciones]
+    C --> D[Crea turnos históricos cerrados + turnos de hoy ABIERTOS]
+    D --> E[Demo Lista para Evaluación]
 
-## 2. Gestión de Datos Efímeros (Auto-Reset)
+```
 
-La demo debe auto-limpiarse para ofrecer una experiencia fresca a cada evaluador o ingeniero que la visite.
-- **Cron Job:** Se configurará una *Supabase Edge Function* programada vía `pg_cron` para ejecutarse todos los días a la medianoche (UTC).
-- **Flujo del Reset:**
-  1. Ejecución de `TRUNCATE TABLE registros_produccion, turnos CASCADE;`.
-  2. Restauración del catálogo maestro de prueba (Seed: 5 prendas, 15 operaciones, 8 colores).
+**Estados del Entorno Demo:**
 
-## 3. Cuentas de Acceso (Static Demo Accounts)
+* **default:** Catálogo completo cargado y dos operarios con turno abierto hoy para probar captura inmediata y vista "En turno ahora".
+* **loading:** Ejecución del reset nocturno (<2s).
+* **empty:** No aplicable tras seed; `CAS-001` y `CAM-001` se mantienen intencionalmente sin operaciones para demostrar alertas de catálogo.
+* **offline:** Totalmente funcional desde DevTools (*Network -> Offline*) usando Dexie.js.
+* **error:** Rechazo silencioso/controlado si se supera el límite de `150` registros diarios por usuario demo o si se intenta `DELETE` sobre catálogos base.
+* **success:** Sincronización idempotente confirmada en red al volver a modo *Online*.
 
-El registro público de nuevos usuarios estará deshabilitado. Se proveerán dos cuentas estáticas documentadas en el README para evaluar las dos caras del sistema:
+### Reglas Específicas de Seguridad en Demo
 
-### Cuenta Trabajador (Operador)
-- **Credenciales:** `worker@demo.com` / `demo1234`
-- **Permisos RLS:** Puede insertar registros localmente, simular la sincronización y ver su propio historial.
-- **Objetivo de la prueba:** Demostrar la resiliencia offline-first y la experiencia de usuario (UX) en la carga rápida de destajos.
+1. **Límite de Inserciones Diarias alineado a Zona Horaria de Taller (`public.hoy_taller()`):**
 
-### Cuenta Administrador
-- **Credenciales:** `admin@demo.com` / `demo1234`
-- **Permisos RLS:** Rol `admin`. Acceso total a dashboards de lectura, centro de alertas operativas, exportación Excel/PDF y catálogos.
-- **Objetivo de la prueba:** Demostrar las vistas SQL, la agregación de datos y la gestión operativa.
-
-## 4. Riesgos de Seguridad y Mitigaciones (Abuse Prevention)
-
-El mayor riesgo de una demo pública abierta es el abuso mediante scripts (Spam) que saturen la capacidad de almacenamiento o los límites de la API de Supabase.
-
-**Políticas RLS Específicas para la Demo:**
-Se añadirán reglas restrictivas en PostgreSQL exclusivas para el entorno demo:
-
-1. **Límite de Inserciones Diarias (Rate Limiting en DB):**
 ```sql
-CREATE POLICY "Demo_Rate_Limit" ON registros_produccion
+CREATE POLICY "Demo_Rate_Limit" ON public.registros_produccion
 FOR INSERT TO authenticated
 WITH CHECK (
-  (SELECT count(*) FROM registros_produccion 
-   WHERE trabajador_id = auth.uid() AND fecha_trabajo = CURRENT_DATE) < 150
+  (SELECT count(*) FROM public.registros_produccion
+   WHERE trabajador_id = auth.uid()
+     AND fecha_trabajo = public.hoy_taller()) < 150
 );
 
 ```
 
-*Efecto: Si un bot intenta insertar más de 150 registros en un día, la base de datos rechazará la transacción silenciosamente.*
+2. **Protección de Catálogos Maestros:** Bloqueo de `DELETE` sobre `prendas`, `operaciones` y `colores` en el proyecto demo para preservar las relaciones de prueba.
 
-2. **Bloqueo de Mutación Estructural:**
-Para evitar que usuarios curiosos rompan la demo borrando el catálogo base, la cuenta `admin@demo.com` tendrá bloqueadas las operaciones `DELETE` sobre las tablas de configuración (`prendas`, `operaciones`, `colores`).
+## 4. Especificación UI (UI + Design System)
 
-## 5. Guía de Pruebas Offline para el Usuario
+* **Tokens semánticos:** Banner informativo de modo demo usando `bg-muted text-muted-foreground border-border` para no competir visualmente con los estados operativos reales (`pending` / `error`).
+* **Componentes:** Reutiliza `Login.tsx`, `WorkerLayout.tsx` y `AdminLayout.tsx` sin bifurcaciones visuales.
+* **Variante responsive:** Accesible tanto desde navegador de escritorio (con DevTools para simular offline) como desde móvil real.
 
-Cuando la demo esté activa, se incluirán instrucciones explícitas en el frontend para enseñar al visitante cómo probar la ingeniería detrás de la app:
+## 5. Checklist Accesibilidad (A11y)
 
-1. Iniciar sesión como Trabajador.
-2. Abrir las **DevTools (F12)** -> Pestaña **Network** -> Seleccionar **Offline**.
-3. Iniciar un turno y registrar 3 operaciones (observar el indicador de estado pendiente/offline).
-4. Volver a seleccionar **Online** (o *No throttling*).
-5. Observar cómo el indicador cambia automáticamente a sincronizado y revisar la petición `upsert` en la pestaña *Network*.
+* **Contraste:** Credenciales de prueba y guía de simulación offline presentadas con contraste mínimo `4.5:1`.
+* **Teclado:** Autocompletado o selección rápida de credenciales demo navegable 100% con teclado.
+
+## 6. Trade-off documentado (Product)
+
+* **Qué se sacrificó:** El registro abierto de nuevos usuarios (`Sign Up` público) y el borrado real de prendas en la demo.
+* **Por qué:** Evita spam en `auth.users` y garantiza que cualquier evaluador encuentre siempre un catálogo consistente (incluyendo las 2 prendas sin operaciones que disparan las alertas del panel administrativo).
