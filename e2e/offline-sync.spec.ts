@@ -210,7 +210,7 @@ test.describe('Flujo Offline-First del Trabajador', () => {
     await expect(page.getByText('Costura Recta · Polo')).toBeVisible()
 
     await expect(page.getByText(/En este equipo/i)).toBeVisible()
-    await expect(page.getByText(/Guardado localmente/i)).toBeVisible()
+    await expect(page.getByRole('main').getByText(/Guardado localmente/i)).toBeVisible()
 
     await context.setOffline(false)
     await page.evaluate(() => window.dispatchEvent(new Event('online')))

@@ -14,9 +14,14 @@ export interface AuthContextValue {
   user: User | null;
   profile: PerfilAuth | null;
   role: 'admin' | 'trabajador' | null;
+  /** true mientras se resuelve la sesión y, si la hay, el perfil. */
   loading: boolean;
+  /** Hay sesión pero no se pudo obtener el perfil (sin red y sin copia local, o perfil inexistente). */
+  profileError: boolean;
   isAdmin: boolean;
   isTrabajador: boolean;
+  /** Vuelve a pedir el perfil del usuario actual. */
+  retryProfile: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -26,7 +31,9 @@ export const AuthContext = createContext<AuthContextValue>({
   profile: null,
   role: null,
   loading: true,
+  profileError: false,
   isAdmin: false,
   isTrabajador: false,
+  retryProfile: () => {},
   signOut: async () => {},
 });
