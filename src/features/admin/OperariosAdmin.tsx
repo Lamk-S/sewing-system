@@ -1,89 +1,125 @@
-import { useState, useMemo } from 'react';
-import { useOperariosRanking, getRangeForPreset, type RangePreset } from '../../shared/hooks/useAdmin';
+import { useMemo } from 'react';
+import { useOperariosResumen, useRangoFechas } from '../../shared/hooks/useAdmin';
+import { diasEnRango, formatDinero, formatHoras, formatPiezas, formatRango } from '../../shared/lib/format';
+import { AdminTable, AdminTableCell, AdminTableFooterRow, AdminTableRow } from '../../shared/components/ui/AdminTable';
+import { PageHeader, SectionTitle } from './components/PageHeader';
+import { RangeSelector } from './components/RangeSelector';
+import { GraficoPorHora } from './components/GraficoPorHora';
+import { ErrorPanel, Esqueleto, SinDatos } from './components/EstadosVista';
+import { escalaPorHora } from './utils/escala';
+import type { ResumenOperario } from './services/adminService';
+
+interface Comparacion { masPiezas: ResumenOperario; mejorPorHora: ResumenOperario }
+
+/** Quién hizo más piezas y quién ganó más por hora; null si es la misma persona o faltan datos. */
+function compararLideres(resumen: ResumenOperario[]): Comparacion | null {
+  const conHora = resumen.filter((r) => r.porHora !== null);
+  if (conHora.length === 0) return null;
+  const mejorPorHora = conHora.reduce((a, b) => ((b.porHora ?? 0) > (a.porHora ?? 0) ? b : a));
+  const masPiezas = resumen.reduce((a, b) => (b.piezas > a.piezas ? b : a));
+  return masPiezas.piezas > 0 && masPiezas.trabajadorId !== mejorPorHora.trabajadorId ? { masPiezas, mejorPorHora } : null;
+}
 
 export function OperariosAdmin() {
-  const [preset, setPreset] = useState<RangePreset>('7dias');
-  const range = useMemo(() => getRangeForPreset(preset), [preset]);
-  const { produccionPorOperario, totalPiezas, totalImporte, mediana, diasCerrados, totalHoras, loading, error, refetch } = useOperariosRanking(range);
+  const { preset, rango, elegirPreset, elegirRango } = useRangoFechas('7dias');
+  const { data: resumen, totales, mediana, isError, error, refetch, isPlaceholderData } = useOperariosResumen(rango);
 
-  const maxHora = Math.max(...produccionPorOperario.map((p) => p.porHora), 9);
-  const minHora = Math.min(...produccionPorOperario.map((p) => p.porHora), 5);
+  const ordenado = useMemo(() => (resumen ? [...resumen].sort((a, b) => b.importe - a.importe || a.nombre.localeCompare(b.nombre)) : []), [resumen]);
+  const puntos = useMemo(
+    () => ordenado.map((r) => ({ id: r.trabajadorId, nombre: r.nombre, porHora: r.porHora })).sort((a, b) => (b.porHora ?? -1) - (a.porHora ?? -1)),
+    [ordenado],
+  );
+  const escala = useMemo(() => escalaPorHora(ordenado.flatMap((r) => (r.porHora === null ? [] : [r.porHora]))), [ordenado]);
+  const dias = diasEnRango(rango.desde, rango.hasta);
+  const comparacion = useMemo(() => compararLideres(ordenado), [ordenado]);
 
-  if (loading) {
+  const cabecera = <PageHeader title="Operarios" actions={<RangeSelector preset={preset} rango={rango} onPreset={elegirPreset} onRango={elegirRango} />} />;
+
+  if (!resumen) {
     return (
-      <div className="p-6 animate-pulse space-y-4">
-        <div className="h-8 bg-slate-200 rounded w-40" />
-        <div className="h-32 bg-slate-200 rounded" />
-        <div className="h-64 bg-slate-200 rounded" />
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="p-6">
-        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-sm">
-          <p className="font-medium text-red-800">Error</p>
-          <p className="text-red-600 mt-1">{error}</p>
-          <button onClick={() => refetch()} className="mt-4 px-4 py-2 bg-blue-900 text-white rounded-lg">Reintentar</button>
-        </div>
-      </div>
+      <>
+        {cabecera}
+        {isError ? <ErrorPanel titulo="No se pudo cargar a los operarios" mensaje={error.message} onReintentar={() => void refetch()} /> : <Esqueleto filas={6} />}
+      </>
     );
   }
 
   return (
-    <div className="p-4 lg:p-6 max-w-300 mx-auto">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-semibold">Operarios</h1>
-        <div className="flex gap-2">
-          {(['hoy', '7dias', '30dias'] as RangePreset[]).map((p) => (
-            <button key={p} onClick={() => setPreset(p)} className={`px-3 py-1.5 text-sm rounded-full border ${preset === p ? 'bg-blue-900 text-white border-blue-900' : 'bg-white border-slate-200'}`}>{p === 'hoy' ? 'Hoy' : p === '7dias' ? '7 días' : '30 días'}</button>
-          ))}
-        </div>
-      </div>
+    <>
+      {cabecera}
+      {isError ? <div className="mb-6"><ErrorPanel titulo="No se pudo actualizar" mensaje={`${error.message} Se muestran los últimos datos cargados.`} onReintentar={() => void refetch()} /></div> : null}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 mb-6">
-        <div className="flex justify-between items-start mb-4">
-          <div><h2 className="font-semibold text-sm">Lo que gana cada operario por hora</h2><p className="text-xs text-slate-500 mt-1">Mediana del taller: ${mediana.toFixed(2)} por hora. Más piezas no siempre significa más por hora.</p></div>
-          <span className="text-xs text-slate-400">{new Date(range.desde).toLocaleDateString()} - {new Date(range.hasta).toLocaleDateString()} · solo turnos cerrados</span>
-        </div>
-        <div className="relative mt-8">
-          <div className="flex justify-between text-[11px] text-slate-400 mb-2 ml-32 mr-16"><span>$5</span><span>$6</span><span>$7</span><span>$8</span><span>$9</span></div>
-          <div className="relative">
-            {produccionPorOperario.map((op) => {
-              const leftPct = ((op.porHora - minHora) / (maxHora - minHora || 1)) * 100;
-              const medianLeft = ((mediana - minHora) / (maxHora - minHora || 1)) * 100;
-              return (
-                <div key={op.trabajadorId} className="flex items-center gap-4 py-2 border-b border-slate-50 last:border-0">
-                  <div className="w-28 text-sm font-medium truncate">{op.nombre}</div>
-                  <div className="flex-1 relative h-6 bg-slate-50 rounded">
-                    <div className="absolute top-0 bottom-0 w-px border-l border-dashed border-slate-400" style={{ left: `${medianLeft}%` }} />
-                    <div className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-blue-900 border-2 border-white shadow" style={{ left: `calc(${leftPct}% - 8px)` }} />
-                  </div>
-                  <div className="w-16 text-right font-mono text-sm">${op.porHora.toFixed(2)}</div>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-slate-500 mt-3">Línea discontinua: mediana del taller. Cada marca de la cinta = $0.50.</p>
-        </div>
-      </div>
+      <div className={isPlaceholderData ? 'opacity-60' : undefined}>
+        <section>
+          <SectionTitle title="Lo que gana cada operario por hora" aside={`${formatRango(rango.desde, rango.hasta)} · solo turnos cerrados`} />
+          {mediana === null ? (
+            <SinDatos>Todavía no hay días con turno cerrado en este período.</SinDatos>
+          ) : (
+            <>
+              <p className="mt-4 max-w-3xl text-[15px] leading-relaxed">
+                Mediana del taller: <span className="font-mono font-semibold text-tabular">{formatDinero(mediana)}</span> por hora.
+                {comparacion ? (
+                  <>
+                    {' '}Más piezas no siempre significa más por hora: <strong>{comparacion.masPiezas.nombre}</strong> confeccionó más piezas (<span className="font-mono text-tabular">{formatPiezas(comparacion.masPiezas.piezas)}</span>), pero <strong>{comparacion.mejorPorHora.nombre}</strong> ganó más por hora.
+                  </>
+                ) : null}
+              </p>
+              <div className="mt-5">
+                <GraficoPorHora puntos={puntos} mediana={mediana} escala={escala} />
+              </div>
+              <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+                <span aria-hidden="true" className="inline-block h-4 border-l-2 border-dashed border-foreground" />
+                Línea discontinua: mediana del taller. Cada marca de la cinta = {formatDinero(escala.pasoMarca)}.
+              </p>
+            </>
+          )}
+        </section>
 
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex justify-between"><h3 className="font-semibold text-sm">Ranking del periodo</h3><span className="text-xs text-slate-400">Ordenado por importe, de mayor a menor</span></div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-[11px] text-slate-400"><tr><th className="text-left font-normal px-4 py-3">#</th><th className="text-left font-normal px-4 py-3">OPERARIO</th><th className="text-right font-normal px-4 py-3">PIEZAS</th><th className="text-right font-normal px-4 py-3">IMPORTE ↓</th><th className="text-right font-normal px-4 py-3">HORAS</th><th className="text-right font-normal px-4 py-3">$/HORA</th><th className="text-right font-normal px-4 py-3">DÍAS CERRADOS</th></tr></thead>
-            <tbody>
-              {produccionPorOperario.map((op, idx) => (
-                <tr key={op.trabajadorId} className="border-t border-slate-50"><td className="px-4 py-3">{idx + 1}</td><td className="px-4 py-3 font-medium">{op.nombre}</td><td className="px-4 py-3 text-right">{op.piezas.toLocaleString()}</td><td className="px-4 py-3 text-right font-mono">${op.importe.toFixed(2)}</td><td className="px-4 py-3 text-right">{op.horas.toFixed(1)}</td><td className="px-4 py-3 text-right font-mono">${op.porHora.toFixed(2)}</td><td className="px-4 py-3 text-right text-xs">{diasCerrados.get(op.trabajadorId) ?? 0} de 7</td></tr>
+        <section className="mt-12">
+          <SectionTitle title="Ranking del periodo" aside="Ordenado por importe, de mayor a menor" />
+          {ordenado.length === 0 ? (
+            <SinDatos>No hay operarios registrados.</SinDatos>
+          ) : (
+            <AdminTable
+              caption="Ranking del período por importe"
+              columns={[
+                { key: 'n', label: '#', className: 'w-10' },
+                { key: 'op', label: 'Operario' },
+                { key: 'pz', label: 'Piezas', align: 'right' },
+                { key: 'im', label: 'Importe', align: 'right', ordenada: true },
+                { key: 'hr', label: 'Horas', align: 'right' },
+                { key: 'ph', label: '$/hora', align: 'right' },
+                { key: 'dc', label: 'Días cerrados', align: 'right' },
+              ]}
+              footer={
+                <AdminTableFooterRow>
+                  <AdminTableCell ocultaEnTarjeta>{null}</AdminTableCell>
+                  <AdminTableCell titulo>Taller</AdminTableCell>
+                  <AdminTableCell label="Piezas" mono align="right">{formatPiezas(totales?.piezas)}</AdminTableCell>
+                  <AdminTableCell label="Importe" mono align="right">{formatDinero(totales?.importe)}</AdminTableCell>
+                  <AdminTableCell label="Horas" mono align="right">{formatHoras(totales?.horas)}</AdminTableCell>
+                  <AdminTableCell label="$/hora" mono align="right">{totales?.porHora == null ? '—' : formatDinero(totales.porHora)}</AdminTableCell>
+                  <AdminTableCell ocultaEnTarjeta>{null}</AdminTableCell>
+                </AdminTableFooterRow>
+              }
+            >
+              {ordenado.map((r, i) => (
+                <AdminTableRow key={r.trabajadorId}>
+                  <AdminTableCell ocultaEnTarjeta className="text-muted-foreground">{i + 1}</AdminTableCell>
+                  <AdminTableCell titulo className="font-semibold">{r.nombre}</AdminTableCell>
+                  <AdminTableCell label="Piezas" mono align="right">{formatPiezas(r.piezas)}</AdminTableCell>
+                  <AdminTableCell label="Importe" mono align="right">{formatDinero(r.importe)}</AdminTableCell>
+                  <AdminTableCell label="Horas" mono align="right">{formatHoras(r.horasCerradas)}</AdminTableCell>
+                  <AdminTableCell label="$/hora" mono align="right">{r.porHora === null ? '—' : formatDinero(r.porHora)}</AdminTableCell>
+                  <AdminTableCell label="Días cerrados" mono align="right">{r.diasCerrados} de {dias}</AdminTableCell>
+                </AdminTableRow>
               ))}
-              <tr className="border-t-2 border-slate-900 font-semibold bg-slate-50"><td className="px-4 py-3"></td><td className="px-4 py-3">Taller</td><td className="px-4 py-3 text-right">{totalPiezas.toLocaleString()}</td><td className="px-4 py-3 text-right">${totalImporte.toFixed(2)}</td><td className="px-4 py-3 text-right">{totalHoras.toFixed(1)}</td><td className="px-4 py-3 text-right">${(totalHoras > 0 ? totalImporte / totalHoras : 0).toFixed(2)}</td><td className="px-4 py-3"></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p className="text-[11px] text-slate-500 px-6 py-3">$/hora cuenta solo los días con turno cerrado, así que puede no coincidir con importe ÷ horas. La fila Taller es el promedio ponderado.</p>
+            </AdminTable>
+          )}
+          <p className="mt-4 text-sm text-muted-foreground">$/hora cuenta solo los días con turno cerrado, así que puede no coincidir con importe ÷ horas. La fila Taller es el promedio ponderado.</p>
+        </section>
       </div>
-    </div>
+    </>
   );
 }
 export default OperariosAdmin;

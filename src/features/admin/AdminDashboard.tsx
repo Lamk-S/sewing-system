@@ -1,141 +1,198 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useTallerDashboard, getRangeForPreset, type RangePreset } from '../../shared/hooks/useAdmin';
-import { exportLiquidacionExcel } from './utils/exportLiquidacionExcel';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Download, TriangleAlert } from 'lucide-react';
+import { toast } from 'sonner';
+import { useAhora, useRangoFechas, useTallerPanel } from '../../shared/hooks/useAdmin';
+import {
+  formatDinero,
+  formatDiaSemana,
+  formatDuracionHoras,
+  formatDuracionMin,
+  formatHora,
+  formatPiezas,
+  formatRango,
+  minutosDesde,
+} from '../../shared/lib/format';
+import { AdminTable, AdminTableCell, AdminTableRow } from '../../shared/components/ui/AdminTable';
+import { PageHeader, SectionTitle } from './components/PageHeader';
+import { RangeSelector } from './components/RangeSelector';
+import { TapeBar } from './components/TapeBar';
+import { ErrorPanel, Esqueleto, SinDatos } from './components/EstadosVista';
+import { escalaCinta } from './utils/escala';
+import { exportarLiquidacion } from './utils/exportLiquidacion';
 
-function formatRangeLabel(desde: string, hasta: string): string {
-  if (desde === hasta) return new Date(desde + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'long' });
-  const d1 = new Date(desde + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
-  const d2 = new Date(hasta + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' });
-  return `${d1} al ${d2}`;
+const MARCA_DOLARES = 50;
+const MAX_PARA_REVISAR = 5;
+
+function textoActualizado(ahora: number, actualizadoEn: number): string {
+  if (!actualizadoEn) return '';
+  const min = Math.max(0, Math.floor((ahora - actualizadoEn) / 60_000));
+  return min < 1 ? 'actualizado ahora mismo' : `actualizado hace ${min} min`;
 }
 
 export function AdminDashboard() {
-  const [preset, setPreset] = useState<RangePreset>('7dias');
-  const range = useMemo(() => getRangeForPreset(preset), [preset]);
-  const { totalOperarios, totalPiezas, totalImporte, produccionPorOperario, enTurnoAhora, paraRevisar, loading, error, refetch, lastUpdated } = useTallerDashboard(range);
-  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const { preset, rango, elegirPreset, elegirRango } = useRangoFechas('7dias');
+  const consulta = useTallerPanel(rango);
+  const ahora = useAhora();
+  const [exportando, setExportando] = useState(false);
+  const panel = consulta.data;
 
-  useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 60000);
-    return () => clearInterval(id);
-  }, []);
+  const conProduccion = useMemo(
+    () => (panel ? panel.resumen.filter((r) => r.piezas > 0).sort((a, b) => b.importe - a.importe || a.nombre.localeCompare(b.nombre)) : []),
+    [panel],
+  );
+  const escala = useMemo(() => escalaCinta(Math.max(0, ...conProduccion.map((r) => r.importe)), MARCA_DOLARES), [conProduccion]);
 
-  const minutesAgo = useMemo(() => {
-    if (!lastUpdated) return 0;
-    return Math.round((nowTick - lastUpdated.getTime()) / 60000);
-  }, [nowTick, lastUpdated]);
-
-  const maxImporte = Math.max(...produccionPorOperario.map((p) => p.importe), 1);
-
-  const handleExport = async () => {
-    await exportLiquidacionExcel({
-      registros: [],
-      resumen: produccionPorOperario.map((p) => ({ trabajadorId: p.trabajadorId, nombre: p.nombre, piezas: p.piezas, importe: p.importe, horas: p.horas, porHora: p.porHora })),
-      rangoLabel: formatRangeLabel(range.desde, range.hasta),
-      fileName: `liquidacion-${range.desde}_a_${range.hasta}.xlsx`,
-    });
+  const exportar = async () => {
+    if (!panel || exportando) return;
+    setExportando(true);
+    const id = toast.loading('Preparando la liquidación…');
+    try {
+      const r = await exportarLiquidacion(rango, panel.resumen, (cargados, total) => toast.loading(`Descargando registros ${formatPiezas(cargados)} de ${formatPiezas(total)}…`, { id }));
+      toast.success(`Liquidación lista: ${formatPiezas(r.registros)} registros.`, { id });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo exportar la liquidación.', { id });
+    } finally {
+      setExportando(false);
+    }
   };
 
-  if (loading) {
+  const acciones = (
+    <>
+      <RangeSelector preset={preset} rango={rango} onPreset={elegirPreset} onRango={elegirRango} />
+      <button
+        type="button"
+        onClick={() => void exportar()}
+        disabled={!panel || exportando}
+        className="inline-flex h-12 items-center gap-2 rounded-lg bg-primary px-5 text-[15px] font-semibold text-primary-foreground hover:bg-[#2B4F7E] disabled:opacity-50"
+      >
+        <Download className="size-4" aria-hidden="true" />
+        {exportando ? 'Exportando…' : 'Exportar liquidación'}
+      </button>
+    </>
+  );
+
+  if (!panel) {
     return (
-      <div className="p-6">
-        <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-slate-200 rounded w-32" />
-          <div className="h-20 bg-slate-200 rounded" />
-          <div className="grid grid-cols-3 gap-4">
-            <div className="h-64 bg-slate-200 rounded col-span-2" />
-            <div className="h-64 bg-slate-200 rounded" />
-          </div>
-        </div>
-      </div>
+      <>
+        <PageHeader title="Taller" actions={acciones} />
+        {consulta.isError ? <ErrorPanel titulo="No se pudo cargar el taller" mensaje={consulta.error.message} onReintentar={() => void consulta.refetch()} /> : <Esqueleto filas={6} />}
+      </>
     );
   }
 
-  if (error) {
-    return (
-      <div className="p-6">
-        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-sm">
-          <p className="font-medium text-red-800">Error cargando taller</p>
-          <p className="text-red-600 mt-1">{error}</p>
-          <button onClick={() => refetch()} className="mt-4 px-4 py-2 bg-blue-900 text-white rounded-lg text-sm">Reintentar</button>
-        </div>
-      </div>
-    );
-  }
+  const { totales, enTurno, paraRevisar } = panel;
+  const totalOperarios = panel.resumen.length;
 
   return (
-    <div className="p-4 lg:p-6 max-w-350 mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Taller</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {formatRangeLabel(range.desde, range.hasta)} · actualizado hace {minutesAgo} min{' '}
-            <button onClick={() => refetch()} className="ml-2 px-3 py-1 text-xs border border-slate-200 rounded-full hover:bg-slate-50">Actualizar</button>
+    <>
+      <PageHeader title="Taller" actions={acciones} />
+
+      <p className="-mt-3 mb-4 flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-muted-foreground">
+        <span>
+          {formatRango(rango.desde, rango.hasta)} · {textoActualizado(ahora, consulta.dataUpdatedAt)}
+        </span>
+        <button type="button" onClick={() => void consulta.refetch()} disabled={consulta.isFetching} className="h-9 rounded-md border border-[#94A3B8] bg-white px-3 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60">
+          {consulta.isFetching ? 'Actualizando…' : 'Actualizar'}
+        </button>
+      </p>
+
+      {consulta.isError ? (
+        <p role="alert" className="mb-4 flex items-start gap-2 rounded-md border border-[#F5B5B5] bg-[#FEF2F2] px-3 py-2 text-sm text-destructive">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> No se pudo actualizar: {consulta.error.message} Se muestran los últimos datos cargados.
+        </p>
+      ) : null}
+
+      <section aria-label="Resumen del período" className={consulta.isPlaceholderData ? 'opacity-60' : undefined}>
+        {totales.conProduccion > 0 ? (
+          <p className="text-[26px] font-semibold leading-tight tracking-tight text-foreground md:text-[34px]">
+            {totales.conProduccion === 1 ? '1 operario con producción' : `${totales.conProduccion} operarios con producción`}, {formatPiezas(totales.piezas)} {totales.piezas === 1 ? 'pieza confeccionada' : 'piezas confeccionadas'} y{' '}
+            <span className="whitespace-nowrap rounded bg-[#E1E9F3] px-2 font-mono text-tabular">{formatDinero(totales.importe)}</span> por pagar.
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {(['hoy', '7dias', '30dias'] as RangePreset[]).map((p) => (
-            <button key={p} onClick={() => setPreset(p)} className={`px-3 py-1.5 text-sm rounded-full border transition ${preset === p ? 'bg-blue-900 text-white border-blue-900' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{p === 'hoy' ? 'Hoy' : p === '7dias' ? '7 días' : '30 días'}</button>
-          ))}
-          <button onClick={handleExport} className="ml-2 px-4 py-2 text-sm bg-blue-900 text-white rounded-lg hover:bg-blue-800 flex items-center gap-2"><span>↓</span> Exportar liquidación</button>
-        </div>
-      </div>
+        ) : (
+          <p className="text-[26px] font-semibold leading-tight tracking-tight text-foreground md:text-[34px]">Todavía no hay producción registrada en este período.</p>
+        )}
+        <p className="mt-3 text-sm text-muted-foreground">Importes con la tarifa registrada en cada ticket. Los tickets que aún están en el equipo de un operario no se cuentan.</p>
+      </section>
 
-      <div className="mb-6">
-        <p className="text-[15px]"><span className="font-semibold">{totalOperarios} operarios con producción</span>, <span className="font-semibold">{totalPiezas.toLocaleString()} piezas</span> confeccionadas y <span className="font-semibold bg-yellow-100 px-1">${totalImporte.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span> por pagar.</p>
-        <p className="text-xs text-slate-500 mt-1">Importes con la tarifa registrada en cada ticket. Los tickets que aún están en el equipo de un operario no se cuentan.</p>
-      </div>
+      <div className="mt-10 grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_23rem]">
+        <section>
+          <SectionTitle title="Producción por operario" aside={<Link to="/admin/operarios" className="font-medium text-primary underline underline-offset-2">Ver ranking y eficiencia →</Link>} />
+          {conProduccion.length === 0 ? (
+            <SinDatos>Sin producción en este período.</SinDatos>
+          ) : (
+            <AdminTable
+              caption="Producción por operario"
+              columns={[
+                { key: 'n', label: '#', className: 'w-10' },
+                { key: 'op', label: 'Operario' },
+                { key: 'imp', label: 'Importe', className: 'w-[42%]' },
+                { key: 'pz', label: 'Piezas', align: 'right' },
+                { key: 'ph', label: '$/hora', align: 'right' },
+              ]}
+            >
+              {conProduccion.map((r, i) => (
+                <AdminTableRow key={r.trabajadorId}>
+                  <AdminTableCell ocultaEnTarjeta className="text-muted-foreground">{i + 1}</AdminTableCell>
+                  <AdminTableCell titulo className="font-medium">{r.nombre}</AdminTableCell>
+                  <AdminTableCell label="Importe"><TapeBar valor={r.importe} escala={escala} marca={MARCA_DOLARES} etiqueta={formatDinero(r.importe)} /></AdminTableCell>
+                  <AdminTableCell label="Piezas" mono align="right">{formatPiezas(r.piezas)}</AdminTableCell>
+                  <AdminTableCell label="$/hora" mono align="right">{r.porHora === null ? '—' : formatDinero(r.porHora)}</AdminTableCell>
+                </AdminTableRow>
+              ))}
+            </AdminTable>
+          )}
+          <p className="mt-4 text-sm text-muted-foreground">Cada marca de la cinta equivale a {formatDinero(MARCA_DOLARES).replace('.00', '')}. $/hora = lo ganado en el día ÷ horas de turnos cerrados; los días con turno abierto no entran.</p>
+        </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
-        <div className="bg-white rounded-xl border border-slate-200">
-          <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center">
-            <h2 className="font-semibold text-sm">Producción por operario</h2>
-            <Link to="/admin/operarios" className="text-xs text-blue-900 hover:underline">Ver ranking y eficiencia →</Link>
-          </div>
-          <div className="p-2">
-            {produccionPorOperario.length === 0 ? (
-              <div className="py-16 text-center text-sm text-slate-500">Sin producción en este período</div>
+        <div className="space-y-10">
+          <section>
+            <SectionTitle as="h2" title="En turno ahora" aside={<span className="font-mono text-tabular text-foreground">{enTurno.length} de {totalOperarios}</span>} />
+            {enTurno.length === 0 ? (
+              <SinDatos>Nadie está en turno ahora.</SinDatos>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="text-[11px] text-slate-400">
-                    <tr><th className="text-left font-normal px-3 py-2">#</th><th className="text-left font-normal px-3 py-2">OPERARIO</th><th className="text-left font-normal px-3 py-2">IMPORTE</th><th className="text-right font-normal px-3 py-2">PIEZAS</th><th className="text-right font-normal px-3 py-2">$/HORA</th></tr>
-                  </thead>
-                  <tbody>
-                    {produccionPorOperario.map((op, idx) => {
-                      const width = (op.importe / maxImporte) * 100;
-                      return (
-                        <tr key={op.trabajadorId} className="border-t border-slate-50">
-                          <td className="px-3 py-3 text-slate-500">{idx + 1}</td>
-                          <td className="px-3 py-3 font-medium">{op.nombre}</td>
-                          <td className="px-3 py-3"><div className="flex items-center gap-3"><div className="h-2 bg-blue-900 rounded" style={{ width: `${Math.max(8, width)}%`, maxWidth: 160 }} /><span className="font-mono text-xs">${op.importe.toFixed(2)}</span></div></td>
-                          <td className="px-3 py-3 text-right">{op.piezas.toLocaleString()}</td>
-                          <td className="px-3 py-3 text-right font-mono">${op.porHora.toFixed(2)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="divide-y divide-border">
+                {enTurno.map((t) => (
+                  <li key={t.id} className="flex items-center justify-between gap-4 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-[15px] font-semibold">{t.nombre}</p>
+                      <p className="font-mono text-sm text-tabular text-muted-foreground">desde {formatHora(t.horaInicio)}</p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[15px] text-tabular">{formatDuracionMin(minutosDesde(t.horaInicio, ahora))}</span>
+                  </li>
+                ))}
+              </ul>
             )}
-            <p className="text-[11px] text-slate-500 px-5 py-3">Cada marca de la cinta equivale a $50. $/hora = lo ganado en el día ÷ horas de turnos cerrados; los días con turno abierto no entran.</p>
-          </div>
-        </div>
+            <Link to="/admin/turnos" className="mt-3 inline-block font-medium text-primary underline underline-offset-2">Abrir monitor de turnos →</Link>
+          </section>
 
-        <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <div className="flex justify-between items-center mb-4"><h3 className="font-semibold text-sm">En turno ahora</h3><span className="text-xs text-slate-500">{enTurnoAhora.length} de {totalOperarios || 0}</span></div>
-            {enTurnoAhora.length === 0 ? <p className="text-sm text-slate-500">Nadie en turno</p> : <div className="space-y-4">{enTurnoAhora.map((t) => (<div key={t.trabajadorId} className="flex justify-between"><div><p className="text-sm font-medium">{t.nombre}</p><p className="text-xs text-slate-500">desde {t.desdeLabel}</p></div><span className="text-xs font-mono">{t.duracionLabel}</span></div>))}</div>}
-            <Link to="/admin/turnos" className="inline-block mt-4 text-xs text-blue-900 hover:underline">Abrir monitor de turnos →</Link>
-          </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <div className="flex justify-between items-center mb-4"><h3 className="font-semibold text-sm">Para revisar</h3><span className="text-xs bg-slate-100 px-2 py-0.5 rounded-full">{paraRevisar.length}</span></div>
-            {paraRevisar.length === 0 ? <p className="text-sm text-slate-500">Todo en orden</p> : <div className="space-y-3">{paraRevisar.map((r) => (<div key={r.id} className="text-sm"><p className={`text-xs ${r.motivo === 'mas_12h' ? 'text-amber-700' : 'text-red-700'} flex items-center gap-1`}><span>⚠</span> {r.label}</p><p className="text-xs text-slate-600 mt-1">{r.detalle}</p></div>))}</div>}
-          </div>
+          <section>
+            <SectionTitle title="Para revisar" aside={<span className="font-mono text-tabular text-foreground">{paraRevisar.total}</span>} />
+            {paraRevisar.items.length === 0 ? (
+              <SinDatos>No hay turnos por revisar en este período.</SinDatos>
+            ) : (
+              <ul className="divide-y divide-border">
+                {paraRevisar.items.slice(0, MAX_PARA_REVISAR).map((t) => (
+                  <li key={t.id} className="py-3">
+                    <p className="flex items-center gap-2 text-[15px] font-semibold text-destructive">
+                      <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+                      {t.motivo === 'cierre_inmediato' ? 'Turno cerrado casi al instante' : 'Turno anómalo'}
+                    </p>
+                    <p className="mt-0.5 text-[15px]">
+                      {t.nombre} · {formatDiaSemana(t.fecha)}
+                      {t.horas !== null ? <> · <span className="font-mono text-tabular">{formatDuracionHoras(t.horas)}</span></> : null}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {paraRevisar.total > MAX_PARA_REVISAR ? (
+              <Link to="/admin/turnos" className="mt-3 inline-block font-medium text-primary underline underline-offset-2">Ver los {paraRevisar.total} en Turnos →</Link>
+            ) : null}
+          </section>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 export default AdminDashboard;

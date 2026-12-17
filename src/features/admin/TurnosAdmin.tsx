@@ -1,70 +1,123 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useTurnosMonitor } from '../../shared/hooks/useAdmin';
+import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useAhora, useTurnosMonitor } from '../../shared/hooks/useAdmin';
+import { formatDiaCorto, formatDiaLargo, formatDuracionHoras, formatDuracionMin, formatHora, hoyLima, minutosDesde, sumarDias } from '../../shared/lib/format';
+import { AdminTable, AdminTableCell, AdminTableRow } from '../../shared/components/ui/AdminTable';
+import { PageHeader, SectionTitle } from './components/PageHeader';
 import { GanttTurnos } from './components/GanttTurnos';
-
-function getLimaDate(): string { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); }
-function formatFechaLarga(fechaStr: string): string { const d = new Date(fechaStr + 'T12:00:00'); return d.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }); }
+import { StatusBadge } from './components/StatusBadge';
+import { ErrorPanel, Esqueleto, SinDatos } from './components/EstadosVista';
+import { etiquetaMotivo } from './services/adminService';
 
 export function TurnosAdmin() {
-  const [fecha, setFecha] = useState(getLimaDate());
-  const { ganttData, recientes, loading, error, refetch } = useTurnosMonitor(fecha);
-  const [filtroAnomalo, setFiltroAnomalo] = useState(false);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [fecha, setFecha] = useState(() => hoyLima());
+  const [soloAnomalos, setSoloAnomalos] = useState(false);
+  const ahora = useAhora(30_000);
+  const monitor = useTurnosMonitor(fecha, soloAnomalos);
+  const hoy = hoyLima(new Date(ahora));
+  const esHoy = fecha === hoy;
 
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 60000);
-    return () => clearInterval(id);
-  }, []);
+  const operarios = useMemo(() => monitor.operarios.data ?? [], [monitor.operarios.data]);
+  const turnosDia = useMemo(() => monitor.delDia.data ?? [], [monitor.delDia.data]);
+  const enTurno = useMemo(() => new Set(turnosDia.filter((t) => t.estado === 'abierto').map((t) => t.trabajadorId)).size, [turnosDia]);
+  const conTurno = useMemo(() => new Set(turnosDia.map((t) => t.trabajadorId)).size, [turnosDia]);
 
-  const nowLabel = useMemo(() => new Date(nowMs).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }), [nowMs]);
-  const turnosFiltrados = filtroAnomalo ? recientes.filter((t) => t.es_anomalo) : recientes;
+  const minutosActualizado = monitor.actualizadoEn ? Math.max(0, Math.floor((ahora - monitor.actualizadoEn) / 60_000)) : null;
+  const actualizado = minutosActualizado === null ? '' : minutosActualizado < 1 ? ' · actualizado ahora mismo' : ` · actualizado hace ${minutosActualizado} min`;
 
-  if (loading) {
-    return (<div className="p-6 space-y-4 animate-pulse"><div className="h-8 bg-slate-200 rounded w-32" /><div className="h-64 bg-slate-200 rounded" /></div>);
+  const subtitulo = (
+    <>
+      <span className="font-mono text-tabular text-foreground">{esHoy ? enTurno : conTurno}</span> de <span className="font-mono text-tabular text-foreground">{operarios.length}</span>{' '}
+      {esHoy ? 'operarios en turno' : 'operarios con turno ese día'}
+      {actualizado}
+    </>
+  );
+
+  const navegador = (
+    <div className="flex items-center gap-3">
+      <button type="button" aria-label="Día anterior" onClick={() => setFecha((f) => sumarDias(f, -1))} className="inline-flex size-11 items-center justify-center rounded-lg border border-[#94A3B8] bg-white hover:bg-muted">
+        <ChevronLeft className="size-5" aria-hidden="true" />
+      </button>
+      <p className="min-w-44 text-center text-base font-semibold" aria-live="polite">{formatDiaLargo(fecha)}</p>
+      <button type="button" aria-label="Día siguiente" disabled={fecha >= hoy} onClick={() => setFecha((f) => (f >= hoy ? f : sumarDias(f, 1)))} className="inline-flex size-11 items-center justify-center rounded-lg border border-[#94A3B8] bg-white hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40">
+        <ChevronRight className="size-5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  const sinDatos = !monitor.delDia.data;
+  const cabecera = <PageHeader title="Turnos" subtitle={sinDatos ? undefined : subtitulo} actions={navegador} />;
+
+  if (sinDatos) {
+    return (
+      <>
+        {cabecera}
+        {monitor.error ? <ErrorPanel titulo="No se pudieron cargar los turnos" mensaje={monitor.error.message} onReintentar={monitor.refrescar} /> : <Esqueleto filas={6} />}
+      </>
+    );
   }
-  if (error) {
-    return (<div className="p-6"><div className="bg-red-50 border border-red-200 rounded-xl p-6 text-sm"><p className="font-medium text-red-800">Error</p><p className="text-red-600 mt-1">{error}</p><button onClick={() => refetch()} className="mt-4 px-4 py-2 bg-blue-900 text-white rounded-lg">Reintentar</button></div></div>);
-  }
 
-  const abiertosHoy = ganttData.filter((g) => g.turno?.estado === 'abierto').length;
+  const recientes = monitor.recientes.data ?? [];
+  const totalAnomalos = monitor.anomalos.data ?? 0;
 
   return (
-    <div className="p-4 lg:p-6 max-w-300 mx-auto">
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
-        <div><h1 className="text-2xl font-semibold">Turnos</h1><p className="text-sm text-slate-500 mt-1">{abiertosHoy} de {ganttData.length} operarios en turno · actualizado hace 1 min</p></div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setFecha((prev) => { const d = new Date(prev + 'T12:00:00'); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })} className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center hover:bg-slate-50">{'<'}</button>
-          <span className="px-4 py-1.5 text-sm border border-slate-200 rounded-full bg-white">{formatFechaLarga(fecha)}</span>
-          <button onClick={() => setFecha((prev) => { const d = new Date(prev + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })} className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center hover:bg-slate-50">{'>'}</button>
-        </div>
-      </div>
+    <>
+      {cabecera}
+      {monitor.error ? <div className="mb-6"><ErrorPanel titulo="No se pudo actualizar" mensaje={`${monitor.error.message} Se muestran los últimos datos cargados.`} onReintentar={monitor.refrescar} /></div> : null}
 
-      <div className="mb-8"><GanttTurnos data={ganttData} nowLabel={nowLabel} nowMs={nowMs} /></div>
-
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center"><h3 className="font-semibold text-sm">Turnos recientes</h3><button onClick={() => setFiltroAnomalo((v) => !v)} className={`px-3 py-1 text-xs rounded-full border ${filtroAnomalo ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-white border-slate-200'}`}>Solo los que hay que revisar · {recientes.filter((t) => t.es_anomalo).length}</button></div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-[11px] text-slate-400"><tr><th className="text-left font-normal px-4 py-3">OPERARIO</th><th className="text-left font-normal px-4 py-3">FECHA</th><th className="text-left font-normal px-4 py-3">ENTRADA</th><th className="text-left font-normal px-4 py-3">SALIDA</th><th className="text-left font-normal px-4 py-3">DURACIÓN</th><th className="text-left font-normal px-4 py-3">ESTADO</th></tr></thead>
-            <tbody>
-              {turnosFiltrados.map((t) => {
-                const tid = t.trabajador_id;
-                if (!tid) return null;
-                const entrada = new Date(t.hora_inicio).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' });
-                const salida = t.hora_fin ? new Date(t.hora_fin).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }) : '—';
-                const durHoras = t.total_horas ? Number(t.total_horas) : 0;
-                const durLabel = durHoras < 1 ? `${Math.round(durHoras * 60)} min` : `${Math.floor(durHoras)} h ${Math.round((durHoras % 1) * 60)} min`;
-                const perfil = ganttData.find((g) => g.perfil.id === tid)?.perfil;
-                const nombre = perfil ? `${perfil.nombres} ${perfil.apellidos}`.trim() : tid.slice(0, 8);
-                return (
-                  <tr key={t.id} className="border-t border-slate-50"><td className="px-4 py-3 font-medium">{nombre}</td><td className="px-4 py-3 text-xs">{new Date(t.fecha + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' })}</td><td className="px-4 py-3 font-mono text-xs">{entrada}</td><td className="px-4 py-3 font-mono text-xs">{salida}</td><td className="px-4 py-3 text-xs">{durLabel}</td><td className="px-4 py-3">{t.es_anomalo ? <span className="inline-flex px-2 py-0.5 text-[11px] rounded-full bg-red-50 text-red-700 border border-red-200">⚠ Anómalo · {durHoras > 12 ? 'más de 12 h' : durHoras < 0.1 ? 'cierre inmediato' : 'revisar'}</span> : <span className={`inline-flex px-2 py-0.5 text-[11px] rounded-full border ${t.estado === 'abierto' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{t.estado === 'abierto' ? 'Abierto' : 'Cerrado'}</span>}</td></tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <section>
+        <SectionTitle title={esHoy ? 'Hoy, hora por hora' : 'Hora por hora'} />
+        <div className="mt-4">
+          <GanttTurnos fecha={fecha} esHoy={esHoy} ahora={ahora} operarios={operarios} turnos={turnosDia} />
         </div>
-      </div>
-    </div>
+      </section>
+
+      <section className="mt-12">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">Turnos recientes</h2>
+          <button
+            type="button"
+            aria-pressed={soloAnomalos}
+            onClick={() => setSoloAnomalos((v) => !v)}
+            className={`min-h-11 rounded-lg border px-4 text-[15px] font-medium ${soloAnomalos ? 'border-primary bg-[#E1E9F3] text-primary' : 'border-[#94A3B8] bg-white text-foreground hover:bg-muted'}`}
+          >
+            Solo los que hay que revisar · <span className="font-mono text-tabular">{totalAnomalos}</span>
+          </button>
+        </div>
+        <div className="border-t-2 border-foreground">
+          {recientes.length === 0 ? (
+            <SinDatos>{soloAnomalos ? 'No hay turnos por revisar.' : 'Todavía no hay turnos registrados.'}</SinDatos>
+          ) : (
+            <AdminTable
+              caption="Turnos recientes"
+              columns={[
+                { key: 'op', label: 'Operario' },
+                { key: 'fe', label: 'Fecha' },
+                { key: 'en', label: 'Entrada', align: 'right' },
+                { key: 'sa', label: 'Salida', align: 'right' },
+                { key: 'du', label: 'Duración', align: 'right' },
+                { key: 'es', label: 'Estado' },
+              ]}
+            >
+              {recientes.map((t) => (
+                <AdminTableRow key={t.id}>
+                  <AdminTableCell titulo className="font-semibold">{t.nombre}</AdminTableCell>
+                  <AdminTableCell label="Fecha">{formatDiaCorto(t.fecha, true)}</AdminTableCell>
+                  <AdminTableCell label="Entrada" mono align="right">{formatHora(t.horaInicio)}</AdminTableCell>
+                  <AdminTableCell label="Salida" mono align="right">{t.horaFin ? formatHora(t.horaFin) : '–'}</AdminTableCell>
+                  <AdminTableCell label="Duración" mono align="right">
+                    {t.estado === 'abierto' ? formatDuracionMin(minutosDesde(t.horaInicio, ahora)) : t.horas === null ? '–' : formatDuracionHoras(t.horas)}
+                  </AdminTableCell>
+                  <AdminTableCell label="Estado">
+                    {t.motivo ? <StatusBadge estado="anomalo" texto={etiquetaMotivo(t.motivo)} /> : <StatusBadge estado={t.estado} />}
+                  </AdminTableCell>
+                </AdminTableRow>
+              ))}
+            </AdminTable>
+          )}
+        </div>
+      </section>
+    </>
   );
 }
 export default TurnosAdmin;
