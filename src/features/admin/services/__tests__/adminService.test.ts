@@ -8,7 +8,6 @@ import {
 } from '../adminService'
 
 const rpc = vi.fn()
-;(supabase as unknown as { rpc: Mock }).rpc = rpc
 
 const rango = { desde: '2026-12-01', hasta: '2026-12-07' }
 const op = (n: string, porHora: number | null, piezas = 10, horas = 8, imp = 0): ResumenOperario =>
@@ -19,7 +18,7 @@ const fila = (id: number) => ({
   operacion: 'Cerrar Hombros', color: 'Blanco', color_hex: '#FFFFFF', talla: 'M', lote: 'OP-1', cantidad: 10, precio_aplicado: 0.05, importe: 0.5,
   total_filas: 0, total_piezas: 0, total_importe: 0,
 })
-// Simula el servidor: devuelve la porción pedida de `total` filas con los totales repetidos.
+
 function servidor(total: number) {
   rpc.mockImplementation(async (_n: string, a: { p_limit: number; p_offset: number }) => {
     const filas = Array.from({ length: Math.max(0, Math.min(a.p_limit, total - a.p_offset)) }, (_, i) =>
@@ -28,7 +27,7 @@ function servidor(total: number) {
   })
 }
 
-beforeEach(() => { rpc.mockReset() })
+beforeEach(() => { rpc.mockReset(); (supabase as unknown as { rpc: Mock }).rpc = rpc })
 
 describe('traducirError', () => {
   const msg = (e: unknown) => traducirError(e).message

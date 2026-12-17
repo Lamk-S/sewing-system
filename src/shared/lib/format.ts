@@ -54,7 +54,7 @@ export function rangoDePreset(preset: Exclude<PresetRango, 'custom'>, ahora: Dat
   if (preset === 'hoy') return { desde: hoy, hasta: hoy };
   return { desde: sumarDias(hoy, preset === '7dias' ? -6 : -29), hasta: hoy };
 }
-
+/** Devuelve un mensaje de error si el rango no es válido, o null. */
 export function validarRango(desde: string, hasta: string): string | null {
   if (!esFechaValida(desde) || !esFechaValida(hasta)) return 'Escribe fechas válidas.';
   if (desde > hasta) return 'La fecha "Desde" no puede ser posterior a "Hasta".';
@@ -78,6 +78,12 @@ export function formatDiaCorto(fecha: string, conSemana = false): string {
 export function formatDiaLargo(fecha: string): string {
   const t = new Intl.DateTimeFormat(LOCALE, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(aMediodia(fecha)).replace(',', '');
   return t.charAt(0).toUpperCase() + t.slice(1);
+}
+/** "miércoles 2" (día de la semana y número, para listas compactas) */
+export function formatDiaSemana(fecha: string): string {
+  const d = aMediodia(fecha);
+  const sem = new Intl.DateTimeFormat(LOCALE, { timeZone: 'UTC', weekday: 'long' }).format(d).toLowerCase();
+  return `${sem} ${new Intl.DateTimeFormat(LOCALE, { timeZone: 'UTC', day: 'numeric' }).format(d)}`;
 }
 /** "1 al 7 de diciembre" / "7 de diciembre" / "28 de noviembre al 7 de diciembre" */
 export function formatRango(desde: string, hasta: string): string {
