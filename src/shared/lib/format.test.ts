@@ -17,6 +17,7 @@ describe('format (hora del taller: Lima)', () => {
   it('dia corto', () => { expect(f.formatDiaCorto('2026-12-07')).toEqual('7 dic') })
   it('dia semana', () => { expect(f.formatDiaCorto('2026-12-07', true)).toEqual('lun 7 dic') })
   it('largo', () => { expect(f.formatDiaLargo('2026-12-07')).toEqual('Lunes 7 de diciembre') })
+  it('semana y número', () => { expect(f.formatDiaSemana('2026-12-02')).toEqual('miércoles 2') })
   it('rango', () => { expect(f.formatRango('2026-12-01', '2026-12-07')).toEqual('1 al 7 de diciembre') })
   it('rango 1', () => { expect(f.formatRango('2026-12-07', '2026-12-07')).toEqual('7 de diciembre') })
   it('rango 2 meses', () => { expect(f.formatRango('2026-11-28', '2026-12-07')).toEqual('28 de noviembre al 7 de diciembre') })
