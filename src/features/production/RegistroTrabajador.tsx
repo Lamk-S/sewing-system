@@ -4,11 +4,11 @@ import { RegistroBultoForm, type Catalog } from './components/RegistroBultoForm'
 import { useAuth } from '../../shared/auth/useAuth';
 import { supabase } from '../../shared/lib/supabase';
 import { db, type RegistroLocal, type CatalogItem } from '../../shared/lib/db';
+import { hoyLima } from '../../shared/lib/format';
+import { enviarRegistro } from '../../shared/lib/registrosSync';
+import { listaValida, reemplazarCatalogosLocales } from '../../shared/hooks/useSyncCatalogs';
 import { toast } from 'sonner';
 
-interface PrendaRow { id: number; nombre: string; codigo: string; activo: boolean | null; }
-interface OperacionRow { id: number; prenda_id: number | null; nombre: string; precio_fijo: number | null; activo: boolean | null; }
-interface ColorRow { id: number; nombre: string; codigo_hex?: string | null; activo: boolean | null; }
 
 function generateLocalId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -40,24 +40,22 @@ export function RegistroTrabajador() {
   useEffect(() => {
     const cancelledRef = { current: false };
     const load = async (): Promise<void> => {
-      let prendasServer: PrendaRow[] = []; let operacionesServer: OperacionRow[] = []; let coloresServer: ColorRow[] = [];
+      let prendasServer: CatalogItem[] | undefined; let operacionesServer: CatalogItem[] | undefined; let coloresServer: CatalogItem[] | undefined;
       try {
         const results = await Promise.allSettled([
           supabase.from('prendas').select('*').eq('activo', true),
           supabase.from('operaciones').select('*').eq('activo', true),
           supabase.from('colores').select('*').eq('activo', true),
         ]);
-        if (results[0].status === 'fulfilled') prendasServer = (results[0].value.data as PrendaRow[] | null) ?? [];
-        if (results[1].status === 'fulfilled') operacionesServer = (results[1].value.data as OperacionRow[] | null) ?? [];
-        if (results[2].status === 'fulfilled') coloresServer = (results[2].value.data as ColorRow[] | null) ?? [];
+        if (results[0].status === 'fulfilled') prendasServer = listaValida(results[0].value);
+        if (results[1].status === 'fulfilled') operacionesServer = listaValida(results[1].value);
+        if (results[2].status === 'fulfilled') coloresServer = listaValida(results[2].value);
       } catch (err) { console.debug(err); }
+      if (!cancelledRef.current) await safe(() => reemplazarCatalogosLocales({ prendas: prendasServer, operaciones: operacionesServer, colores: coloresServer }), undefined, cancelledRef);
       const prendasLocal = await safe(() => db.prendas.toArray(), [] as CatalogItem[], cancelledRef);
       const operacionesLocal = await safe(() => db.operaciones.toArray(), [] as CatalogItem[], cancelledRef);
       const coloresLocal = await safe(() => db.colores.toArray(), [] as CatalogItem[], cancelledRef);
-      if (!cancelledRef.current) setCatalog({ prendas: prendasServer.length ? (prendasServer as CatalogItem[]) : prendasLocal, operaciones: operacionesServer.length ? (operacionesServer as CatalogItem[]) : operacionesLocal, colores: coloresServer.length ? (coloresServer as CatalogItem[]) : coloresLocal });
-      await safe(() => db.prendas.bulkPut(prendasServer as CatalogItem[]), undefined, cancelledRef);
-      await safe(() => db.operaciones.bulkPut(operacionesServer as CatalogItem[]), undefined, cancelledRef);
-      await safe(() => db.colores.bulkPut(coloresServer as CatalogItem[]), undefined, cancelledRef);
+      if (!cancelledRef.current) setCatalog({ prendas: prendasServer ?? prendasLocal, operaciones: operacionesServer ?? operacionesLocal, colores: coloresServer ?? coloresLocal });
       const turnoLocal = await safe(() => db.turnos.where('estado').equals('abierto').first(), undefined, cancelledRef);
       if (turnoLocal) { if (!cancelledRef.current) { setTurnoAbierto(true); setTurnoDesde(turnoLocal.hora_inicio); } }
       else if (trabajadorId) {
@@ -90,7 +88,7 @@ export function RegistroTrabajador() {
     const nuevo: RegistroLocal = {
       local_id: localId, trabajador_id: trabajadorId, operacion_id: data.operacionId, color_id: data.colorId,
       cantidad: data.cantidad, talla: data.talla, lote: data.lote, precio_aplicado: operacion?.precio_fijo ?? 0,
-      fecha_trabajo: new Date().toISOString().split('T')[0], created_at: new Date().toISOString(), sync_status: 'pending',
+      fecha_trabajo: hoyLima(), created_at: new Date().toISOString(), sync_status: 'pending',
       prenda_nombre: prenda?.nombre, operacion_nombre: operacion?.nombre, color_nombre: color?.nombre, color_hex: color?.codigo_hex ?? null,
     };
     try {
@@ -98,7 +96,7 @@ export function RegistroTrabajador() {
       setPendingCount((c) => c + 1);
       setUltimoTicket(nuevo);
       toast.success('Bulto guardado localmente, se sincronizará cuando haya señal');
-      if (navigator.onLine) { try { void supabase.from('registros_produccion').insert({ local_id: localId, trabajador_id: trabajadorId, operacion_id: data.operacionId, color_id: data.colorId, cantidad: data.cantidad, talla: data.talla, lote: data.lote, fecha_trabajo: nuevo.fecha_trabajo, }).then(() => {}); } catch (err) { console.debug(err); } }
+      if (navigator.onLine) void enviarRegistro(nuevo).then(async () => { setPendingCount(await db.registros_produccion.where('sync_status').notEqual('synced').count()); });
     } catch { toast.error('Error al guardar el bulto'); }
     finally { setIsSubmitting(false); }
   };
