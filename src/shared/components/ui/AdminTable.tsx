@@ -19,7 +19,7 @@ interface Props {
 
 export function AdminTable({ columns, children, footer, caption, className }: Props) {
   return (
-    <div className={cn('w-full', className)}>
+    <div className={cn('w-full md:overflow-x-auto', className)}>
       <table className="w-full border-collapse text-left max-md:block">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         <thead className="max-md:sr-only">

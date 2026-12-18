@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react';
+import { Check, TriangleAlert } from 'lucide-react';
 import { cn } from '../../../shared/lib/utils';
 
 export type EstadoInsignia = 'abierto' | 'cerrado' | 'anomalo' | 'activa' | 'inactiva' | 'sin-operaciones';
@@ -33,6 +33,7 @@ export function StatusBadge({ estado, texto, className }: StatusBadgeProps) {
   return (
     <span className={cn(BASE, ESTILOS[estado], className)}>
       {estado === 'anomalo' ? <TriangleAlert className="size-3.5" aria-hidden="true" /> : null}
+      {estado === 'activa' ? <Check className="size-3.5" aria-hidden="true" /> : null}
       {texto ?? TEXTO[estado]}
     </span>
   );
