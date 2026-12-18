@@ -5,6 +5,7 @@ export interface DatosLiquidacion {
   rango: RangoFechas;
   resumen: ResumenOperario[];
   registros: RegistroAdmin[];
+  nota?: string;
 }
 
 const FORMATO_DINERO = '"$"#,##0.00';
@@ -24,7 +25,7 @@ export async function construirLibroLiquidacion(d: DatosLiquidacion): Promise<Ar
   // ---- Resumen ----
   const hojaResumen = libro.addWorksheet('Resumen', { properties: { tabColor: { argb: COLOR_PRIMARIO } } });
   hojaResumen.addRow([`Liquidación · ${formatRango(d.rango.desde, d.rango.hasta)}`]).font = { bold: true, size: 14 };
-  hojaResumen.addRow(['Importes con la tarifa registrada en cada ticket. $/hora usa solo los días con turno cerrado.']);
+  hojaResumen.addRow([d.nota ?? 'Importes con la tarifa registrada en cada ticket. $/hora usa solo los días con turno cerrado.']);
   hojaResumen.addRow([]);
   const cabecera = hojaResumen.addRow(['Operario', 'Piezas', 'Importe', 'Horas cerradas', '$/hora', 'Días cerrados']);
   cabecera.font = { bold: true, color: { argb: 'FFFFFFFF' } };
