@@ -48,7 +48,7 @@ export function AdminDashboard() {
     setExportando(true);
     const id = toast.loading('Preparando la liquidación…');
     try {
-      const r = await exportarLiquidacion(rango, panel.resumen, (cargados, total) => toast.loading(`Descargando registros ${formatPiezas(cargados)} de ${formatPiezas(total)}…`, { id }));
+      const r = await exportarLiquidacion({ rango }, panel.resumen, (cargados, total) => toast.loading(`Descargando registros ${formatPiezas(cargados)} de ${formatPiezas(total)}…`, { id }));
       toast.success(`Liquidación lista: ${formatPiezas(r.registros)} registros.`, { id });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo exportar la liquidación.', { id });

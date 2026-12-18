@@ -1,55 +1,42 @@
 import { useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { db, type CatalogItem } from '../lib/db';
+import { enviarRegistro } from '../lib/registrosSync';
+
+export interface CatalogosServidor {
+  prendas?: CatalogItem[];
+  operaciones?: CatalogItem[];
+  colores?: CatalogItem[];
+}
+
+export async function reemplazarCatalogosLocales(c: CatalogosServidor): Promise<void> {
+  await db.transaction('rw', db.prendas, db.operaciones, db.colores, async () => {
+    if (c.prendas) { await db.prendas.clear(); await db.prendas.bulkPut(c.prendas); }
+    if (c.operaciones) { await db.operaciones.clear(); await db.operaciones.bulkPut(c.operaciones); }
+    if (c.colores) { await db.colores.clear(); await db.colores.bulkPut(c.colores); }
+  });
+}
+
+export function listaValida(r: unknown): CatalogItem[] | undefined {
+  if (typeof r !== 'object' || r === null) return undefined;
+  const { data, error } = r as { data?: unknown; error?: unknown };
+  return !error && Array.isArray(data) ? (data as CatalogItem[]) : undefined;
+}
 
 export function useSyncCatalogs(): void {
   useEffect(() => {
     const sync = async (): Promise<void> => {
       if (!navigator.onLine) return;
       try {
-        const [{ data: prendasData }, { data: operacionesData }, { data: coloresData }] = await Promise.all([
+        const [prendas, operaciones, colores] = await Promise.all([
           supabase.from('prendas').select('*').eq('activo', true),
           supabase.from('operaciones').select('*').eq('activo', true),
           supabase.from('colores').select('*').eq('activo', true),
         ]);
-
-        const prendas = (prendasData as CatalogItem[] | null) ?? [];
-        const operaciones = (operacionesData as CatalogItem[] | null) ?? [];
-        const colores = (coloresData as CatalogItem[] | null) ?? [];
-
-        if (prendas.length > 0) await db.prendas.bulkPut(prendas);
-        if (operaciones.length > 0) await db.operaciones.bulkPut(operaciones);
-        if (colores.length > 0) await db.colores.bulkPut(colores);
+        await reemplazarCatalogosLocales({ prendas: listaValida(prendas), operaciones: listaValida(operaciones), colores: listaValida(colores) });
 
         const pendientes = await db.registros_produccion.where('sync_status').equals('pending').toArray();
-        for (const reg of pendientes) {
-          const tid = reg.trabajador_id;
-          if (!tid) {
-            console.warn('Registro sin trabajador_id, omitido', reg.local_id);
-            continue;
-          }
-          await db.registros_produccion.update(reg.local_id, { sync_status: 'sending' });
-          try {
-            const { error } = await supabase.from('registros_produccion').insert({
-              local_id: reg.local_id,
-              trabajador_id: tid,
-              operacion_id: reg.operacion_id,
-              color_id: reg.color_id,
-              cantidad: reg.cantidad,
-              talla: reg.talla,
-              lote: reg.lote,
-              fecha_trabajo: reg.fecha_trabajo,
-            });
-            if (!error) {
-              await db.registros_produccion.update(reg.local_id, { sync_status: 'synced' });
-            } else {
-              await db.registros_produccion.update(reg.local_id, { sync_status: 'error' });
-            }
-          } catch (err) {
-            console.debug('sync registro failed', err);
-            await db.registros_produccion.update(reg.local_id, { sync_status: 'error' });
-          }
-        }
+        for (const reg of pendientes) await enviarRegistro(reg);
       } catch (err) {
         console.debug('sync catalogs failed', err);
       }

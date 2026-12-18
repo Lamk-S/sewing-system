@@ -5,6 +5,8 @@ import { ConfirmDialog } from '../../shared/components/ui/ConfirmDialog';
 import { useAuth } from '../../shared/auth/useAuth';
 import { supabase } from '../../shared/lib/supabase';
 import { db, type TurnoLocal } from '../../shared/lib/db';
+import { hoyLima } from '../../shared/lib/format';
+import { calcularDuracionTurno } from './utils/time';
 function generateLocalId(): string { if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 11)}`; }
 interface Stats { tickets: number; piezas: number; importe: number; }
 export function TurnoManager() {
@@ -31,7 +33,7 @@ export function TurnoManager() {
           if (serverTurno && !cancelled) setTurno(serverTurno);
         } catch (err) { console.debug(err); }
       }
-      const hoy = new Date().toISOString().split('T')[0];
+      const hoy = hoyLima();
       const tickets = await db.registros_produccion.where('fecha_trabajo').equals(hoy).toArray();
       const piezas = tickets.reduce((s, t) => s + Number(t.cantidad), 0);
       const importe = tickets.reduce((s, t) => s + Number(t.cantidad) * Number(t.precio_aplicado), 0);
@@ -43,7 +45,7 @@ export function TurnoManager() {
   const iniciarTurno = async (): Promise<void> => {
     if (!trabajadorId) return;
     const localId = generateLocalId();
-    const nuevo: TurnoLocal = { local_id: localId, trabajador_id: trabajadorId, fecha: new Date().toISOString().split('T')[0], hora_inicio: new Date().toISOString(), estado: 'abierto', sync_status: 'pending', };
+    const nuevo: TurnoLocal = { local_id: localId, trabajador_id: trabajadorId, fecha: hoyLima(), hora_inicio: new Date().toISOString(), estado: 'abierto', sync_status: 'pending', };
     await db.turnos.add(nuevo);
     setTurno(nuevo);
     if (navigator.onLine) {
@@ -58,7 +60,7 @@ export function TurnoManager() {
     setIsTerminating(true);
     const fin = new Date().toISOString();
     try {
-      await db.turnos.update(turno.local_id, { hora_fin: fin, estado: 'cerrado', total_horas: 3.2 });
+      await db.turnos.update(turno.local_id, { hora_fin: fin, estado: 'cerrado', total_horas: calcularDuracionTurno(turno.hora_inicio, fin) });
       if (navigator.onLine) await supabase.from('turnos').update({ hora_fin: fin, estado: 'cerrado' }).eq('local_id', turno.local_id);
     } finally { setTurno(null); setShowConfirm(false); setIsTerminating(false); }
   };
