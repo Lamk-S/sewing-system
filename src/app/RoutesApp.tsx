@@ -15,6 +15,7 @@ import { ColoresList } from '../features/admin/ColoresAdmin/ColoresList';
 import RegistroTrabajador from '../features/production/RegistroTrabajador';
 import TurnoManager from '../features/production/TurnoManager';
 import ProduccionHistory from '../features/production/ProduccionHistory';
+import RendimientoTrabajador from '../features/production/RendimientoTrabajador';
 
 function PerfilNoDisponible() {
   const { retryProfile, signOut } = useAuth();
@@ -58,7 +59,6 @@ function RoleRedirect() {
   const { isAdmin } = useAuth();
   return <Navigate to={isAdmin ? '/admin/taller' : '/produccion'} replace />;
 }
-
 function AdminGuard() {
   const { isAdmin } = useAuth();
   return isAdmin ? <Outlet /> : <Navigate to="/produccion" replace />;
@@ -94,7 +94,7 @@ export function RoutesApp() {
           <Route path="turno" element={<TurnoManager />} />
           <Route path="turnos" element={<TurnoManager />} />
           <Route path="historial" element={<ProduccionHistory />} />
-          <Route path="rendimiento" element={<ProduccionHistory />} />
+          <Route path="rendimiento" element={<RendimientoTrabajador />} />
         </Route>
 
         <Route path="/trabajador" element={<TrabajadorGuard />}>

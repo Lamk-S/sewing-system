@@ -1,32 +1,52 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { WorkerLayout } from '../../shared/components/layout/WorkerLayout';
-import { HistorialTicketList, type TicketHistorial, type FiltroHistorial } from './components/HistorialTicket';
-import { db, type RegistroLocal } from '../../shared/lib/db';
-import type { SyncState } from '../../shared/components/ui/SyncBadge';
+import { CabeceraPantalla } from './components/CabeceraPantalla';
+import { HistorialTicketList, type FiltroHistorial } from './components/HistorialTicket';
+import { ResumenHoy } from './components/PanelLateralRegistro';
+import { useAuth } from '../../shared/auth/useAuth';
+import { useEstadoRed } from '../../shared/hooks/useEstadoRed';
+import { useRegistrosLocales } from './hooks/useRegistrosLocales';
+import { db } from '../../shared/lib/db';
+import { hoyLima } from '../../shared/lib/format';
+import { enviarRegistro, estaEnVuelo } from '../../shared/lib/registrosSync';
+import { agruparPorDia, aTicketVista } from './utils/tickets';
+
 export function ProduccionHistory() {
-  const [tickets, setTickets] = useState<RegistroLocal[]>([]);
-  const [filter, setFilter] = useState<FiltroHistorial>('todo');
-  const [offline, setOffline] = useState(!navigator.onLine);
-  const [pending, setPending] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    const load = async (): Promise<void> => {
-      const all = await db.registros_produccion.orderBy('created_at').reverse().toArray();
-      if (!cancelled) { setTickets(all); setPending(all.filter((t) => t.sync_status !== 'synced').length); }
-    };
-    void load();
-    const onOnline = (): void => setOffline(false);
-    const onOffline = (): void => setOffline(true);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => { cancelled = true; window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline); };
-  }, []);
-  const mapped: TicketHistorial[] = tickets.filter((t) => filter === 'todo' || (filter === 'por_enviar' && t.sync_status !== 'synced')).map((t) => ({ id: t.local_id, operacion: t.operacion_nombre ?? 'Operación', prenda: t.prenda_nombre, color: t.color_nombre ?? 'Color', colorHex: t.color_hex ?? undefined, talla: t.talla, lote: t.lote, cantidad: Number(t.cantidad), precio: Number(t.precio_aplicado), importe: Number(t.cantidad) * Number(t.precio_aplicado), estado: (t.sync_status === 'synced' ? 'server' : t.sync_status === 'pending' ? 'local' : t.sync_status === 'sending' ? 'sending' : 'error') as SyncState, hora: new Date(t.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }), fechaLabel: new Date(t.created_at).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric' }) === new Date().toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric' }) ? 'Hoy' : 'Ayer', }));
-  const handleRetry = (id: string | number): void => { void db.registros_produccion.update(String(id), { sync_status: 'pending' }); };
-  const handleFilterChange = (f: FiltroHistorial): void => { setFilter(f); };
+  const { user, profile } = useAuth();
+  const trabajadorId = profile?.id ?? user?.id ?? null;
+  const enLinea = useEstadoRed();
+  const { registros, recargar } = useRegistrosLocales(trabajadorId);
+  const [filtro, setFiltro] = useState<FiltroHistorial>('todo');
+
+  const tickets = useMemo(() => registros.map((r) => aTicketVista(r, estaEnVuelo)), [registros]);
+  const hoy = hoyLima();
+  const porEnviar = tickets.filter((t) => t.estado !== 'server').length;
+  const conError = tickets.filter((t) => t.estado === 'error').length;
+  const grupos = useMemo(() => agruparPorDia(filtro === 'todo' ? tickets : tickets.filter((t) => t.estado !== 'server'), hoy), [tickets, filtro, hoy]);
+  const delDia = tickets.filter((t) => t.fecha === hoy);
+
+  const reintentar = async (id: string): Promise<void> => {
+    const reg = registros.find((r) => r.local_id === id);
+    if (!reg) return;
+    await db.registros_produccion.update(id, { sync_status: 'pending' });
+    await recargar();
+    if (navigator.onLine) void enviarRegistro({ ...reg, sync_status: 'pending' }).then(() => recargar());
+  };
+
   return (
-    <WorkerLayout offline={offline} pendingCount={pending}>
-      <div className="max-w-160"><HistorialTicketList tickets={mapped} filter={filter} onFilterChange={handleFilterChange} counts={{ por_enviar: pending, total: tickets.length }} onRetry={handleRetry} /></div>
+    <WorkerLayout>
+      <CabeceraPantalla titulo="Historial" enLinea={enLinea} derecha={<span className="text-[14px] text-[#475569]">Solo en este equipo</span>} />
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-x-12">
+        <HistorialTicketList grupos={grupos} filtro={filtro} onFiltro={setFiltro} porEnviar={porEnviar} onReintentar={(id) => { void reintentar(id); }} />
+        <aside aria-label="Resumen" className="mt-8 hidden space-y-7 lg:sticky lg:top-8 lg:mt-0 lg:block">
+          <ResumenHoy importe={delDia.reduce((s, t) => s + t.importe, 0)} piezas={delDia.reduce((s, t) => s + t.cantidad, 0)} tickets={delDia.length} />
+          <dl className="space-y-2 border-t border-[#D6D1C2] pt-4 text-[15px]">
+            <div className="flex justify-between"><dt className="text-[#475569]">Tickets en este equipo</dt><dd className="font-mono font-semibold tabular-nums">{tickets.length}</dd></div>
+            <div className="flex justify-between"><dt className="text-[#475569]">Por enviar</dt><dd className="font-mono font-semibold tabular-nums">{porEnviar}</dd></div>
+            <div className="flex justify-between"><dt className="text-[#475569]">Con error</dt><dd className="font-mono font-semibold tabular-nums">{conError}</dd></div>
+          </dl>
+        </aside>
+      </div>
     </WorkerLayout>
   );
 }
