@@ -194,30 +194,28 @@ test.describe('Flujo Offline-First del Trabajador', () => {
 
     await context.setOffline(true)
 
-    const colorSelect = page.getByTestId('colorSelect')
     const cantidadInput = page.getByTestId('cantidadInput')
-    const registrarButton = page.getByRole('button', { name: /Registrar Bulto/i })
+    const guardarButton = page.getByRole('button', { name: /Guardar bulto/i })
 
     await operacionSelect.selectOption('1')
-    await colorSelect.selectOption('1')
+    await page.getByRole('radio', { name: 'Rojo' }).click()
     await cantidadInput.fill('50')
-    await registrarButton.click()
+    await guardarButton.click()
 
-    await expect(page.getByRole('heading', { name: /Último ticket.*por enviar/i })).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('heading', { name: 'Por enviar', exact: true })).toBeVisible({ timeout: 10000 })
 
-    await page.getByRole('link', { name: /Historial/i }).first().click()
-    await expect(page.getByRole('heading', { name: /Historial/i })).toBeVisible()
-    await expect(page.getByText('Costura Recta · Polo')).toBeVisible()
+    await page.getByRole('link', { name: /^Historial$/ }).first().click()
+    await expect(page.getByRole('heading', { name: 'Historial', exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByText('Costura Recta')).toBeVisible()
 
-    await expect(page.getByText(/En este equipo/i)).toBeVisible()
-    await expect(page.getByRole('main').getByText(/Guardado localmente/i)).toBeVisible()
+    await expect(page.getByRole('main').getByText('En este equipo', { exact: true }).first()).toBeVisible()
 
     await context.setOffline(false)
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
 
-    await expect(page.getByText('Costura Recta · Polo')).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('main').getByText('Costura Recta')).toBeVisible({ timeout: 15000 })
     await expect(page.getByText(/Por enviar.*0|Todo enviado|Sincronizado|Guardado en el servidor/i).first()).toBeVisible({ timeout: 15000 }).catch(async () => {
-      await expect(page.getByText('Costura Recta · Polo')).toBeVisible()
+      await expect(page.getByRole('main').getByText('Costura Recta')).toBeVisible()
     })
   })
 })
