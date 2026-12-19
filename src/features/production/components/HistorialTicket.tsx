@@ -1,84 +1,79 @@
-import { SyncBadge, type SyncState } from '../../../shared/components/ui/SyncBadge';
+import { SyncBadge } from '../../../shared/components/ui/SyncBadge';
+import { esColorClaro } from '../../../shared/lib/color';
+import { formatDinero, formatPiezas } from '../../../shared/lib/format';
+import type { GrupoDia } from '../utils/tickets';
 
-export type FiltroHistorial = 'todo' | 'por_enviar' | 'enviados' | 'error';
-
-export interface TicketHistorial {
-  id: string | number;
-  operacion: string;
-  prenda?: string;
-  color: string;
-  colorHex?: string;
-  talla: string;
-  lote: string;
-  cantidad: number;
-  precio: number;
-  importe: number;
-  estado: SyncState;
-  hora: string;
-  fechaLabel: string;
-}
+export type FiltroHistorial = 'todo' | 'por_enviar';
 
 interface Props {
-  tickets: TicketHistorial[];
-  filter: FiltroHistorial;
-  onFilterChange: (f: FiltroHistorial) => void;
-  counts: { por_enviar: number; total: number };
-  onRetry: (id: string | number) => void;
+  grupos: GrupoDia[];
+  filtro: FiltroHistorial;
+  onFiltro: (f: FiltroHistorial) => void;
+  porEnviar: number;
+  onReintentar: (id: string) => void;
 }
 
-export function HistorialTicketList({ tickets, filter, onFilterChange, counts, onRetry }: Props) {
-  const grouped = tickets.reduce<Record<string, TicketHistorial[]>>((acc, t) => {
-    if (!acc[t.fechaLabel]) acc[t.fechaLabel] = [];
-    acc[t.fechaLabel].push(t);
-    return acc;
-  }, {});
+const FILTRO = 'h-11 rounded-md text-[15px] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2B4F7E] focus-visible:ring-offset-2';
 
+export function HistorialTicketList({ grupos, filtro, onFiltro, porEnviar, onReintentar }: Props) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-[22px] font-semibold tracking-tight">Historial</h2>
-        <span className="text-[12px] font-mono text-[#5A6478]">{counts.total} tickets</span>
+    <div>
+      <div role="group" aria-label="Filtrar tickets" className="grid grid-cols-2 gap-1 rounded-lg bg-[#E4DFCF] p-1">
+        <button type="button" aria-pressed={filtro === 'todo'} onClick={() => onFiltro('todo')} className={`${FILTRO} ${filtro === 'todo' ? 'border border-[#1E3A5F] bg-white font-semibold' : 'font-medium text-[#334155]'}`}>Todo</button>
+        <button type="button" aria-pressed={filtro === 'por_enviar'} onClick={() => onFiltro('por_enviar')} className={`${FILTRO} ${filtro === 'por_enviar' ? 'border border-[#1E3A5F] bg-white font-semibold' : 'font-medium text-[#334155]'}`}>Por enviar · {porEnviar}</button>
       </div>
 
-      <div className="flex gap-2">
-        {[
-          { key: 'todo' as const, label: `Todos · ${counts.total}` },
-          { key: 'por_enviar' as const, label: `Por enviar · ${counts.por_enviar}` },
-        ].map((f) => (
-          <button
-            key={f.key}
-            onClick={() => onFilterChange(f.key)}
-            className={`h-8 px-3 rounded-lg border text-[13px] font-medium ${filter === f.key ? 'bg-[#1E3A5F] border-[#1E3A5F] text-white' : 'bg-white border-[#D6D1C2] text-[#475569] hover:border-[#1E3A5F]'}`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      {Object.entries(grouped).map(([fecha, lista]) => (
-        <div key={fecha} className="space-y-3">
-          <h3 className="text-[13px] font-bold text-[#0F172A] border-b border-[#D6D1C2] pb-1">{fecha}</h3>
-          <div className="space-y-2">
-            {lista.map((t) => (
-              <div key={String(t.id)} className="rounded-xl border border-[#D6D1C2] bg-white p-3 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold leading-tight truncate">{t.operacion} · {t.prenda}</p>
-                  <p className="text-[12px] text-[#5A6478]">{t.color} · {t.talla} · {t.lote} · {t.cantidad} pzs · ${t.precio.toFixed(2)}/pz</p>
-                  <p className="mt-1 text-[11px] font-mono text-[#5A6478]">{t.hora} · ≈ ${t.importe.toFixed(2)}</p>
-                </div>
-                <div className="shrink-0 flex flex-col items-end gap-1">
-                  <SyncBadge state={t.estado} />
-                  {t.estado === 'error' && (
-                    <button onClick={() => onRetry(t.id)} className="text-[11px] underline text-[#B91C1C]">Reintentar</button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+      {grupos.length === 0 ? (
+        <div className="mt-8 text-center">
+          {filtro === 'por_enviar' ? (
+            <>
+              <div className="flex justify-center"><SyncBadge state="server" /></div>
+              <p className="mt-3 text-[16px] font-medium">No tienes tickets por enviar.</p>
+              <p className="mt-1 text-[14px] text-[#475569]">Todo lo que registraste ya está en el servidor.</p>
+            </>
+          ) : (
+            <>
+              <p className="text-[16px] font-medium">Aún no registras bultos en este equipo.</p>
+              <p className="mt-1 text-[14px] text-[#475569]">Cuando guardes el primero, aparecerá aquí.</p>
+            </>
+          )}
         </div>
-      ))}
+      ) : null}
 
-      {tickets.length === 0 && <p className="text-[14px] text-[#5A6478] py-8 text-center">No hay tickets en este filtro.</p>}
+      {grupos.map((g) => (
+        <section key={g.fecha} aria-label={g.etiqueta} className="mt-6 first:mt-5">
+          <h2 className="flex items-baseline justify-between gap-3 border-b-2 border-[#0F172A] pb-1.5 text-[16px] font-bold">
+            <span>{g.etiqueta}</span>
+            <span className="font-mono text-[15px] font-semibold tabular-nums">{g.estimado ? '≈ ' : ''}{formatDinero(g.total)}</span>
+          </h2>
+          <ul className="divide-y divide-[#D6D1C2]">
+            {g.tickets.map((t) => (
+              <li key={t.id} className="py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-[17px] font-semibold leading-snug">{t.operacion}</p>
+                  <p className="shrink-0 font-mono text-[17px] font-semibold tabular-nums">{t.estado === 'server' ? '' : '≈ '}{formatDinero(t.importe)}</p>
+                </div>
+                <div className="mt-0.5 flex items-start justify-between gap-3 font-mono text-[13px] text-[#475569]">
+                  <p className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                    <span aria-hidden="true" className={`inline-block size-3 shrink-0 rounded-full border ${t.colorHex && !esColorClaro(t.colorHex) ? 'border-black/20' : 'border-[#7B8798]'}`} style={{ backgroundColor: t.colorHex ?? '#E2E8F0' }} />
+                    <span>{[t.color, t.talla, t.lote].filter(Boolean).join(' · ')}</span>
+                  </p>
+                  <p className="shrink-0 text-right">{formatPiezas(t.cantidad)} × {formatDinero(t.precio)}</p>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <SyncBadge state={t.estado} />
+                  {t.estado === 'error' ? (
+                    <button type="button" onClick={() => onReintentar(t.id)} className="h-11 rounded-lg border border-[#7B8798] bg-white px-4 text-[15px] font-semibold hover:bg-[#F0F4F9] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2B4F7E] focus-visible:ring-offset-2">
+                      Reintentar<span className="sr-only"> el envío de {t.operacion}</span>
+                    </button>
+                  ) : null}
+                  <span className="font-mono text-[13px] text-[#475569]">{t.hora}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

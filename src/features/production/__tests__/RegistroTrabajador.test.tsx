@@ -44,9 +44,10 @@ describe('RegistroTrabajador', () => {
 
   it('bloquea registro si no hay turno activo', async () => {
     renderWithProviders(<RegistroTrabajador />)
-    const alerta = await screen.findByText(/Turno no iniciado/i)
+    const alerta = await screen.findByText(/Primero inicia tu turno/i)
     expect(alerta).toBeInTheDocument()
-    const boton = screen.getByRole('button', { name: /Registrar Bulto/i })
+    expect(screen.getByRole('button', { name: /^Iniciar turno$/i })).toBeInTheDocument()
+    const boton = screen.getByRole('button', { name: /Guardar bulto/i })
     expect(boton).toBeDisabled()
   })
 
@@ -106,12 +107,9 @@ describe('RegistroTrabajador', () => {
     fireEvent.change(opSelect, { target: { value: '1' } })
     await waitFor(() => expect(opSelect.value).toBe('1'))
 
-    const colorSelect = await screen.findByTestId('colorSelect') as HTMLSelectElement
-    await waitFor(() => {
-      expect(colorSelect.querySelector('option[value="1"]')).toBeInTheDocument()
-    })
-    fireEvent.change(colorSelect, { target: { value: '1' } })
-    await waitFor(() => expect(colorSelect.value).toBe('1'))
+    const muestra = await screen.findByRole('radio', { name: 'Blanco' })
+    fireEvent.click(muestra)
+    await waitFor(() => expect(muestra).toHaveAttribute('aria-checked', 'true'))
 
     const inputCantidad = screen.getByTestId('cantidadInput') as HTMLInputElement
     fireEvent.change(inputCantidad, { target: { value: '100' } })

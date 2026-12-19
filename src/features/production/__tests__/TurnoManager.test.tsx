@@ -47,7 +47,7 @@ describe('TurnoManager (Trabajador)', () => {
     expect(statusTexts[0]).toBeInTheDocument()
   })
 
-  it('muestra el boton de Finalizar Turno si ya hay un turno activo', async () => {
+  it('muestra el boton de Terminar turno si ya hay un turno activo', async () => {
     const fechaHoy = getLocalDateString(new Date())
     await db.turnos.add({
       local_id: 'test-local-id',
@@ -59,10 +59,10 @@ describe('TurnoManager (Trabajador)', () => {
     })
 
     renderWithProviders(<TurnoManager />)
-    const btnFinalizar = await screen.findByRole('button', { name: /^Finalizar Turno$/i })
+    const btnFinalizar = await screen.findByRole('button', { name: /^Terminar turno$/i })
     expect(btnFinalizar).toBeInTheDocument()
 
-    const statusTexts = screen.getAllByText(/Estás en Turno/i)
+    const statusTexts = screen.getAllByText(/Turno abierto/i)
     expect(statusTexts.length).toBeGreaterThanOrEqual(1)
   })
 
@@ -80,20 +80,20 @@ describe('TurnoManager (Trabajador)', () => {
     const user = userEvent.setup()
     renderWithProviders(<TurnoManager />)
 
-    const btnFinalizar = await screen.findByRole('button', { name: /^Finalizar Turno$/i })
+    const btnFinalizar = await screen.findByRole('button', { name: /^Terminar turno$/i })
     await user.click(btnFinalizar)
 
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toBeInTheDocument()
 
     const dialogScope = within(dialog)
-    const dialogTitle = dialogScope.getByRole('heading', { name: /Finalizar Turno/i })
+    const dialogTitle = dialogScope.getByRole('heading', { name: /Terminar turno/i })
     expect(dialogTitle).toBeInTheDocument()
 
     const dialogDescription = dialogScope.getByText(/¿Estás seguro de finalizar tu turno actual/i)
     expect(dialogDescription).toBeInTheDocument()
 
-    const confirmBtn = dialogScope.getByRole('button', { name: /Finalizar Turno/i })
+    const confirmBtn = dialogScope.getByRole('button', { name: /Terminar turno/i })
     await user.click(confirmBtn)
 
     await waitFor(async () => {
@@ -115,9 +115,8 @@ describe('TurnoManager (Trabajador)', () => {
     })
 
     renderWithProviders(<TurnoManager />)
-    const horaInicioLabel = await screen.findByText(/Hora de inicio/i)
-    expect(horaInicioLabel).toBeInTheDocument()
-    const transcurridoLabel = await screen.findByText(/Transcurrido/i)
-    expect(transcurridoLabel).toBeInTheDocument()
+    const entrada = await screen.findByText(/Entrada \d{2}:\d{2} · ahora \d{2}:\d{2}/i)
+    expect(entrada).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: /Tiempo de turno/i })).toBeInTheDocument()
   })
 })

@@ -1,14 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { WorkerLayout } from '../../shared/components/layout/WorkerLayout';
-import { RegistroBultoForm, type Catalog } from './components/RegistroBultoForm';
+import { RegistroBultoForm, type Catalog, type DatosBulto } from './components/RegistroBultoForm';
+import { CabeceraPantalla } from './components/CabeceraPantalla';
+import { AvisoSinTurno, TurnoEnCurso } from './components/TurnoBanner';
+import { ListaPorEnviar, ResumenHoy, UltimoTicket } from './components/PanelLateralRegistro';
 import { useAuth } from '../../shared/auth/useAuth';
+import { useEstadoRed } from '../../shared/hooks/useEstadoRed';
+import { useTurno } from './hooks/useTurno';
+import { useRegistrosLocales } from './hooks/useRegistrosLocales';
 import { supabase } from '../../shared/lib/supabase';
 import { db, type RegistroLocal, type CatalogItem } from '../../shared/lib/db';
-import { hoyLima } from '../../shared/lib/format';
-import { enviarRegistro } from '../../shared/lib/registrosSync';
+import { formatDuracionMin, formatHora, hoyLima, minutosDesde, toNumber } from '../../shared/lib/format';
+import { enviarRegistro, estaEnVuelo } from '../../shared/lib/registrosSync';
 import { listaValida, reemplazarCatalogosLocales } from '../../shared/hooks/useSyncCatalogs';
-import { toast } from 'sonner';
-
+import { aTicketVista } from './utils/tickets';
 
 function generateLocalId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -21,21 +27,11 @@ async function safe<T>(fn: () => Promise<T>, fallback: T, cancelledRef: { curren
 export function RegistroTrabajador() {
   const { user, profile } = useAuth();
   const trabajadorId = profile?.id ?? user?.id ?? null;
+  const enLinea = useEstadoRed();
+  const { turno, cargando: cargandoTurno, ahora, iniciar } = useTurno(trabajadorId);
+  const { registros, recargar } = useRegistrosLocales(trabajadorId);
   const [catalog, setCatalog] = useState<Catalog>({ prendas: [], operaciones: [], colores: [] });
-  const [turnoAbierto, setTurnoAbierto] = useState(false);
-  const [turnoDesde, setTurnoDesde] = useState<string | null>(null);
-  const [offline, setOffline] = useState(!navigator.onLine);
-  const [pendingCount, setPendingCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [ultimoTicket, setUltimoTicket] = useState<RegistroLocal | null>(null);
-
-  useEffect(() => {
-    const onOnline = (): void => setOffline(false);
-    const onOffline = (): void => setOffline(true);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => { window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline); };
-  }, []);
 
   useEffect(() => {
     const cancelledRef = { current: false };
@@ -56,64 +52,61 @@ export function RegistroTrabajador() {
       const operacionesLocal = await safe(() => db.operaciones.toArray(), [] as CatalogItem[], cancelledRef);
       const coloresLocal = await safe(() => db.colores.toArray(), [] as CatalogItem[], cancelledRef);
       if (!cancelledRef.current) setCatalog({ prendas: prendasServer ?? prendasLocal, operaciones: operacionesServer ?? operacionesLocal, colores: coloresServer ?? coloresLocal });
-      const turnoLocal = await safe(() => db.turnos.where('estado').equals('abierto').first(), undefined, cancelledRef);
-      if (turnoLocal) { if (!cancelledRef.current) { setTurnoAbierto(true); setTurnoDesde(turnoLocal.hora_inicio); } }
-      else if (trabajadorId) {
-        try {
-          const { data } = await supabase.from('turnos').select('*').eq('trabajador_id', trabajadorId).eq('estado', 'abierto').order('hora_inicio', { ascending: false }).limit(1).maybeSingle();
-          const turnoServer = data as { hora_inicio: string } | null;
-          if (turnoServer && !cancelledRef.current) { setTurnoAbierto(true); setTurnoDesde(turnoServer.hora_inicio); }
-        } catch (err) { console.debug(err); }
-      }
-      const pend = await safe(() => db.registros_produccion.where('sync_status').notEqual('synced').count(), 0, cancelledRef);
-      if (!cancelledRef.current) setPendingCount(pend);
-      const ultimo = await safe(() => db.registros_produccion.orderBy('created_at').reverse().first(), null, cancelledRef);
-      if (!cancelledRef.current && ultimo) setUltimoTicket(ultimo as RegistroLocal);
     };
     void load();
     return () => { cancelledRef.current = true; };
   }, [trabajadorId]);
 
-  const handleSubmit = async (data: { prendaId: number; operacionId: number; colorId: number; talla: string; lote: string; cantidad: number }): Promise<void> => {
+  const handleSubmit = async (data: DatosBulto): Promise<void> => {
     if (!Number.isFinite(data.cantidad) || data.cantidad <= 0) { toast.error('Ingresa una cantidad válida mayor a 0'); return; }
     if (!data.prendaId) { toast.error('Selecciona una prenda válida'); return; }
     if (!data.operacionId) { toast.error('Selecciona una operación válida'); return; }
     if (!data.colorId) { toast.error('Selecciona un color válido'); return; }
     if (!trabajadorId) { toast.error('Sesión no válida, inicia sesión nuevamente'); return; }
     setIsSubmitting(true);
-    const localId = generateLocalId();
     const operacion = catalog.operaciones.find((o) => o.id === data.operacionId);
     const prenda = catalog.prendas.find((p) => p.id === data.prendaId);
     const color = catalog.colores.find((c) => c.id === data.colorId);
     const nuevo: RegistroLocal = {
-      local_id: localId, trabajador_id: trabajadorId, operacion_id: data.operacionId, color_id: data.colorId,
+      local_id: generateLocalId(), trabajador_id: trabajadorId, operacion_id: data.operacionId, color_id: data.colorId,
       cantidad: data.cantidad, talla: data.talla, lote: data.lote, precio_aplicado: operacion?.precio_fijo ?? 0,
       fecha_trabajo: hoyLima(), created_at: new Date().toISOString(), sync_status: 'pending',
       prenda_nombre: prenda?.nombre, operacion_nombre: operacion?.nombre, color_nombre: color?.nombre, color_hex: color?.codigo_hex ?? null,
     };
     try {
       await db.registros_produccion.add(nuevo);
-      setPendingCount((c) => c + 1);
-      setUltimoTicket(nuevo);
+      await recargar();
       toast.success('Bulto guardado localmente, se sincronizará cuando haya señal');
-      if (navigator.onLine) void enviarRegistro(nuevo).then(async () => { setPendingCount(await db.registros_produccion.where('sync_status').notEqual('synced').count()); });
+      if (navigator.onLine) void enviarRegistro(nuevo).then(() => recargar());
     } catch { toast.error('Error al guardar el bulto'); }
     finally { setIsSubmitting(false); }
   };
 
+  const tickets = useMemo(() => registros.map((r) => aTicketVista(r, estaEnVuelo)), [registros]);
+  const porEnviar = useMemo(() => tickets.filter((t) => t.estado !== 'server'), [tickets]);
+  const hoy = useMemo(() => {
+    const dia = hoyLima(new Date(ahora));
+    const delDia = tickets.filter((t) => t.fecha === dia);
+    return { tickets: delDia.length, piezas: delDia.reduce((s, t) => s + t.cantidad, 0), importe: delDia.reduce((s, t) => s + toNumber(t.importe), 0) };
+  }, [tickets, ahora]);
+
+  const banner = cargandoTurno ? null : turno
+    ? <TurnoEnCurso desde={formatHora(turno.hora_inicio)} duracion={formatDuracionMin(minutosDesde(turno.hora_inicio, ahora))} />
+    : <AvisoSinTurno onIniciar={() => { void iniciar(); }} />;
+
   return (
-    <WorkerLayout offline={offline} turnoAbierto={turnoAbierto} pendingCount={pendingCount}>
-      <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6 items-start">
-        <div>
-          <div className="flex items-center gap-3 mb-4">
-            <h1 className="text-[26px] md:text-[34px] font-semibold tracking-tight leading-none">Registrar bulto</h1>
-            {offline && <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-dashed border-[#D6D1C2] text-[12px] font-medium">Sin conexión</span>}
-          </div>
-          {!turnoAbierto && (<div className="mb-4 rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-3 py-2"><p className="text-[13px] font-semibold text-[#7F1D1D]">Turno no iniciado</p><p className="text-[12px] text-[#991B1B] mt-0.5">Debes iniciar turno antes de registrar.</p></div>)}
-          {turnoAbierto && turnoDesde && (<div className="mb-4 flex items-center gap-3 text-[13px] text-[#475569]"><span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0F2238] text-white font-mono text-[12px]"><span className="w-2 h-2 rounded-full bg-[#E3B23C] animate-pulse" />Turno abierto · desde {new Date(turnoDesde).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span><a href="/produccion/turno" className="underline font-medium text-[#1E3A5F]">Terminar turno</a></div>)}
-          <RegistroBultoForm catalog={catalog} turnoAbierto={turnoAbierto} offline={offline} onSubmit={handleSubmit} isSubmitting={isSubmitting} pendingCount={pendingCount} />
+    <WorkerLayout>
+      <CabeceraPantalla titulo="Registrar bulto" enLinea={enLinea} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:items-start md:gap-x-6 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:gap-x-10">
+        {banner ? <div className="md:col-start-2 md:row-start-1">{banner}</div> : null}
+        <div className="md:col-start-1 md:row-span-2 md:row-start-1">
+          <RegistroBultoForm catalog={catalog} turnoAbierto={Boolean(turno)} onSubmit={handleSubmit} isSubmitting={isSubmitting} />
         </div>
-        <div className="space-y-4"><div className="rounded-xl border border-[#D6D1C2] bg-white p-4"><h3 className="text-[14px] font-bold mb-2">Último ticket {pendingCount > 0 ? `· ${pendingCount} por enviar` : '· todo enviado'}</h3>{ultimoTicket ? (<div className="text-[13px] leading-snug"><p className="font-semibold">{ultimoTicket.operacion_nombre} · {ultimoTicket.prenda_nombre}</p><p className="text-[#5A6478]">{ultimoTicket.color_nombre} · {ultimoTicket.talla} · {ultimoTicket.lote} · {ultimoTicket.cantidad} pzs</p><p className="mt-2 font-mono text-[12px]">≈ ${(Number(ultimoTicket.cantidad) * Number(ultimoTicket.precio_aplicado)).toFixed(2)}</p></div>) : (<p className="text-[13px] text-[#5A6478]">Aún no registras bultos hoy.</p>)}</div></div>
+        <div className="space-y-7 md:col-start-2 md:row-start-2">
+          <UltimoTicket ultimo={tickets[0] ?? null} porEnviar={porEnviar.length} />
+          <ListaPorEnviar tickets={porEnviar} total={porEnviar.length} />
+          <ResumenHoy className="hidden md:block" importe={hoy.importe} piezas={hoy.piezas} tickets={hoy.tickets} />
+        </div>
       </div>
     </WorkerLayout>
   );

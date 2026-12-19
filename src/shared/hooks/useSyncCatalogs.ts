@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { db, type CatalogItem } from '../lib/db';
 import { enviarRegistro } from '../lib/registrosSync';
+import { enviarTurno } from '../lib/turnosSync';
 
 export interface CatalogosServidor {
   prendas?: CatalogItem[];
@@ -34,6 +35,9 @@ export function useSyncCatalogs(): void {
           supabase.from('colores').select('*').eq('activo', true),
         ]);
         await reemplazarCatalogosLocales({ prendas: listaValida(prendas), operaciones: listaValida(operaciones), colores: listaValida(colores) });
+
+        const turnosPendientes = await db.turnos.where('sync_status').equals('pending').toArray();
+        for (const turno of turnosPendientes) await enviarTurno(turno);
 
         const pendientes = await db.registros_produccion.where('sync_status').equals('pending').toArray();
         for (const reg of pendientes) await enviarRegistro(reg);
