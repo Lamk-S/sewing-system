@@ -7,7 +7,28 @@ Un sistema web progresivo (PWA) diseñado para la gestión de producción, contr
 ![Stack: React 19 + Supabase](https://img.shields.io/badge/Stack-React_19_|_Vite_|_Supabase-646CFF)
 ![CI Pipeline](https://github.com/Lamk-S/sewing-system/actions/workflows/ci.yml/badge.svg)
 
-![LamkSew Admin Login](./docs/images/1-login.png)
+![LamkSew - Registrar bulto](./docs/images/1-worker-register.png)
+
+## Capturas del Sistema
+
+### Módulo del Operario (Offline-First)
+
+| Registrar bulto (Escritorio) | Rendimiento (Móvil) |
+| :---: | :---: |
+| ![Registrar bulto](./docs/images/1-worker-register.png) | <img src="./docs/images/2-worker-performance-mobile.png" alt="Rendimiento móvil" width="280" /> |
+| Menú lateral, formulario de prenda, operación, color, talla, lote y piezas, junto al panel de turno abierto, **Por enviar** y resumen de hoy. | Importe estimado de hoy, producción de los últimos 7 días, gráfico de barras y navegación inferior táctil. |
+
+### Panel Administrativo
+
+| Taller (Dashboard) | Turnos (Monitor) |
+| :---: | :---: |
+| ![Taller](./docs/images/3-admin-workshop.png) | ![Turnos](./docs/images/5-admin-shifts.png) |
+| Filtros por período (**Hoy**, **7 días**, **30 días**), botón **Exportar liquidación** y tabla de producción por operario. | Sección **Hora por hora**, línea de tiempo de actividad y tabla de turnos recientes. |
+
+| Registros (Historial Global) | Operaciones (Catálogo) |
+| :---: | :---: |
+| ![Registros](./docs/images/4-admin-records.png) | ![Operaciones](./docs/images/6-admin-operations.png) |
+| Buscador por lote, operación u operario, filtros combinables por período/prenda/color y tabla de registros. | Lista de prendas a la izquierda y operaciones con precio fijo por pieza a la derecha. |
 
 ## El Problema y la Solución
 
@@ -57,7 +78,6 @@ flowchart TD
     QUERY -- "Fetch Cacheado" --> SUPA_API
 
     SUPA_API <--> DB
-
 ```
 
 ### Mecánica Offline-First
