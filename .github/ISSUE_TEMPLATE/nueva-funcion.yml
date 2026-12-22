@@ -1,0 +1,69 @@
+name: Nueva función
+description: Propón una mejora o una capacidad nueva.
+title: "[Función] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        En LamkSew, la captura del operario no depende de la red: toda función dirigida a planta debe poder usarse sin conexión.
+        Antes de proponer, revisa [ROADMAP.md](https://github.com/Lamk-S/sewing-system/blob/main/ROADMAP.md).
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema que resuelve
+      description: ¿Qué situación real de planta o de administración lo necesita?
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+    validations:
+      required: true
+  - type: textarea
+    id: aceptacion
+    attributes:
+      label: Criterio de aceptación
+      description: ¿Qué debe poder comprobarse para dar la función por terminada?
+    validations:
+      required: true
+  - type: dropdown
+    id: publico
+    attributes:
+      label: ¿Para quién es?
+      options:
+        - Operario
+        - Administrador
+        - Ambos
+    validations:
+      required: true
+  - type: dropdown
+    id: offline
+    attributes:
+      label: ¿Debe funcionar sin conexión?
+      options:
+        - "Sí"
+        - "No, solo con conexión"
+        - No aplica
+    validations:
+      required: true
+  - type: checkboxes
+    id: datos
+    attributes:
+      label: Alcance de datos
+      options:
+        - label: Requiere cambios en el esquema de Supabase
+        - label: Requiere cambios en el esquema local (Dexie)
+        - label: Toca el cálculo de importes o tarifas
+  - type: textarea
+    id: datos_existentes
+    attributes:
+      label: Datos ya guardados
+      description: ¿Qué debe pasar con lo que ya está en los equipos (Dexie) o en Supabase, incluidos los tickets sin enviar?
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
