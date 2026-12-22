@@ -1,8 +1,4 @@
-# Borrador: demostración pública con reinicio automático
-
-**Estado: borrador de diseño. No describe funcionalidad existente.** No hay `pg_cron`, política de límite diario ni bloqueo de borrado específico para una demo. Lo que sí existe es el seed manual `04_data` (catálogo de ejemplo, turnos y producción), que vacía las tablas de negocio: antes de ejecutarlo, ver [runbook.md](../runbook.md), §4.1.
-
-Ruta anterior de este documento: `docs/demo-planning.md`.
+# Plan de Implementación: Live Demo
 
 ## 1. Objetivo
 
