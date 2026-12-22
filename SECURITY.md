@@ -1,32 +1,34 @@
-# Política de Seguridad (Security Policy)
+# Política de seguridad
 
-En el proyecto **LamkSew**, la seguridad de los datos de producción y de los trabajadores es una prioridad fundamental. Esta política describe nuestras prácticas y cómo reportar posibles vulnerabilidades.
+LamkSew maneja datos de producción y de asistencia de trabajadores. Esta política explica qué versiones reciben correcciones de seguridad y cómo reportar una vulnerabilidad.
 
-## Versiones Soportadas
+## Versiones con soporte
 
-Actualmente, solo la rama principal (`main`) y las versiones desplegadas en producción reciben actualizaciones de seguridad.
+El proyecto está en etapa Pre-1.0. Solo se corrige la rama `main` y lo que se despliega a partir de ella. No se mantienen versiones anteriores.
 
-| Versión | Soportada          |
-| ------- | ------------------ |
-| Main    | :white_check_mark: |
-| < 1.0.0 | :x:                |
+## Cómo reportar una vulnerabilidad
 
-## Reporte de Vulnerabilidades (Vulnerability Reporting)
+**No abras un issue público para reportar una vulnerabilidad.**
 
-**Por favor, NO abras un Issue público para reportar una vulnerabilidad de seguridad.**
+Usa el [reporte privado de vulnerabilidades de GitHub](https://github.com/Lamk-S/sewing-system/security/advisories/new) (pestaña **Security** > **Advisories** > **Report a vulnerability**).
 
-Para reportar problemas de seguridad, utiliza la función [Private Vulnerability Reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability) de GitHub disponible en la pestaña `Security > Advisories` de este repositorio.
+Si esa opción no está disponible, abre un issue sin detalles técnicos que solo pida un canal privado de contacto, y no publiques pasos de reproducción, datos ni capturas con información sensible.
 
-Incluye la siguiente información en tu reporte:
-1. Tipo de vulnerabilidad (ej. XSS, escalada de privilegios).
-2. Pasos detallados para reproducir el problema.
-3. El impacto potencial en el sistema o los usuarios.
+Incluye en el reporte:
 
-Nos comprometemos a confirmar la recepción de tu reporte en un plazo razonable y a mantenerte informado sobre el estado de la mitigación.
+1. El tipo de problema (por ejemplo, acceso a datos de otro usuario o escalada de privilegios).
+2. Los pasos para reproducirlo.
+3. El impacto que crees que tiene sobre el sistema o los usuarios.
+4. Si lo probaste, en qué entorno (usa un proyecto de prueba, no datos reales de un taller).
 
-## Consideraciones de Arquitectura (Threat Model)
+El mantenedor confirmará la recepción y te informará del estado de la corrección. No se fija un plazo de respuesta.
 
-Para investigadores de seguridad, por favor tengan en cuenta el siguiente modelo de amenazas antes de reportar:
+## Alcance y modelo de amenazas
 
-* **Supabase Anon Key:** La clave `VITE_SUPABASE_ANON_KEY` es pública por diseño en la arquitectura de Supabase. Su exposición en el frontend no es una vulnerabilidad. El control de acceso está respaldado estrictamente por **Row Level Security (RLS)** en PostgreSQL. Reportes indicando que la *anon_key* es visible serán ignorados.
-* **Almacenamiento Local (Offline-First):** Debido a la naturaleza Offline-First de la aplicación (PWA), los datos de los turnos se almacenan en `IndexedDB` (vía Dexie.js) en texto plano. Se asume que la seguridad física del dispositivo y el bloqueo del sistema operativo son responsabilidad del usuario o de la administración del taller.
+Antes de reportar, ten en cuenta lo siguiente:
+
+* **Clave anónima de Supabase.** `VITE_SUPABASE_ANON_KEY` está pensada para ser pública y viaja en el código del navegador. Que sea visible no es una vulnerabilidad. El acceso a los datos depende de las políticas *Row Level Security* de PostgreSQL. Un reporte útil muestra cómo esas políticas permiten leer o escribir lo que no deberían. La clave `service_role` no debe estar nunca en el cliente; si encuentras una, repórtala.
+* **Datos en el dispositivo.** La aplicación funciona sin conexión y guarda en el equipo, sin cifrar, los bultos y turnos aún no enviados (IndexedDB), además de la sesión y una copia del perfil (almacenamiento local del navegador). La seguridad física del equipo y su bloqueo son responsabilidad del taller. Cerrar sesión no borra los tickets pendientes, para no perder producción registrada.
+* **Equipos compartidos.** Ver las recomendaciones en [Seguridad](./docs/security.md).
+
+Los detalles técnicos de las protecciones y de las limitaciones conocidas están en [docs/security.md](./docs/security.md).
