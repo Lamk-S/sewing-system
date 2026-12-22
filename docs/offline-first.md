@@ -1,65 +1,92 @@
-# Arquitectura Offline-First
+# Arquitectura offline-first
 
-## 1. Decisión / Componente
-**Captura Operativa de Planta Sin Dependencia de Red (`SewingDatabase` / Dexie.js)**
+## 1. Decisión
 
-## 2. Problema que resuelve (Research)
-Un operario de costura tiene las manos ocupadas manipulando paquetes de piezas (bultos) entre máquinas rectas, remalladoras y recubridoras. En planta no puede esperar spinners de red de 3 segundos ni perder un bulto si el router del taller se reinicia. El registro completo debe ejecutarse en **menos de 5 segundos** y con **mínima interacción táctil**.
+**La captura del operario no depende de la red: turnos y bultos se guardan primero en IndexedDB (`SewingDB`, Dexie.js) y se envían después.**
 
-## 3. Flujo y Estados (Architect)
+## 2. Problema que resuelve
+
+Un operario de costura tiene las manos ocupadas con paquetes de piezas (bultos) y no puede esperar a la red ni perder un bulto si el router del taller se reinicia. El registro está diseñado para hacerse con pocos toques y sin consultar al servidor. Ese objetivo de diseño no se ha medido: no hay una medición del tiempo de registro.
+
+## 3. Flujo y estados
 
 ```mermaid
 flowchart TD
-    A[Ingreso a Vista Operario] --> B{¿Tiene turno abierto hoy?}
-    B -- No --> C[Estado: Sin Turno / CTA único 'Iniciar Turno']
-    C --> D[Guarda turno en Dexie con hora_inicio local]
-    B -- Sí --> E[Formulario RegistroBultoForm activo]
+    A[Inicio de sesión con conexión] --> B[Descarga de catálogos a Dexie]
+    B --> C{¿Turno abierto?}
+    C -- No --> D[Iniciar turno: se guarda en Dexie como pending]
+    C -- Sí --> E[Registrar bulto]
     D --> E
-    E --> F[Selecciona Prenda -> Operación -> Color -> Talla -> Cantidad]
-    F --> G[Tap en 'Registrar Bulto']
-    G --> H[Escribe en IndexedDB con local_id + sync_status='pending']
-    H --> I[useLiveQuery actualiza HistorialTicket al instante]
-
+    E --> F[Se guarda en Dexie con local_id, tarifa estimada y sync_status pending]
+    F --> G[El historial local se actualiza]
+    F --> H{¿Hay conexión?}
+    H -- Sí --> I[Envío inmediato]
+    H -- No --> J[Queda pending]
+    J --> K[Ciclo de envío: montaje, 30 s o evento online]
+    K --> I
+    I --> L{Respuesta de Supabase}
+    L -- aceptado --> M[synced: En el servidor]
+    L -- rechazo por reglas --> N[error: No se pudo enviar]
+    L -- red u otro fallo --> J
+    N --> O[Reintentar manual: vuelve a pending]
+    O --> I
 ```
 
-**Capacidades por Modo de Conectividad:**
+1. **Descarga de catálogos.** Con sesión y conexión, la aplicación reemplaza las prendas, operaciones y colores activos en Dexie: al iniciar, cada 30 segundos y al volver la red. Sin conexión se usa la última descarga válida. En el primer uso se necesita conexión para tener catálogos.
+2. **Escritura local.** Iniciar un turno o guardar un bulto escribe en Dexie con `local_id` y `sync_status = 'pending'`. La fecha y la hora salen del reloj del dispositivo, en la zona `America/Lima`. El bulto guarda la tarifa estimada del catálogo local.
+3. **Envío.** Si hay conexión, se intenta de inmediato al guardar un bulto, al iniciar un turno y al terminarlo. Además, el ciclo de envío repite el intento mientras la aplicación esté abierta con una sesión iniciada. Detalle en [sync.md](./sync.md).
+4. **Resultado.** El servidor acepta el ticket (`synced`, «En el servidor»), lo rechaza por una regla (`error`, «No se pudo enviar») o no responde (sigue `pending`). Un ticket en `error` solo vuelve a la cola con «Reintentar».
 
-| Capacidad | Sin Conexión (Offline) | Con Conexión (Online) |
+**Lectura local.** Los hooks no usan `useLiveQuery`: releen Dexie. `useRegistrosLocales` y `useRendimiento` se actualizan con el evento interno `lamksew:sync` que emiten los módulos de envío; `useTurno` carga el turno al montar y después de las acciones del propio usuario. `dexie-react-hooks` figura en `package.json`, pero ningún archivo de `src/` lo importa.
+
+### Capacidades según la conexión
+
+| Capacidad | Sin conexión | Con conexión |
 | --- | --- | --- |
-| Inicio / Cierre de Turno | Total (timestamp local + cálculo de horas) | Total + auditoría temporal `server_sync_time` |
-| Registro de Bultos | Total (contra catálogo cacheado en IndexedDB) | Total + congelamiento inmediato de tarifa en BD |
-| Consulta de Catálogos | Solo lectura de última sincronización válida | Actualización automática en segundo plano |
-| Historial del Día | Lectura reactiva desde Dexie (`hoy_taller()`) | Lectura reactiva + reconciliación de estado `synced` |
-| Login / Cambio de Usuario | No disponible (requiere JWT inicial válido) | Autenticación Supabase Auth |
-| Panel Administrador / Excel | No disponible (solo lectura online) | Consultas consolidadas vía TanStack Query |
+| Iniciar sesión o cambiar de usuario | No disponible: la pantalla de acceso lo bloquea | Autenticación con Supabase Auth |
+| Recargar con la sesión ya iniciada | Funciona con la sesión conservada por el navegador y la copia local del perfil; sin esa copia, la aplicación muestra «No pudimos cargar tu perfil» | Consulta el perfil al servidor y actualiza la copia |
+| Cerrar sesión | Cierra la sesión local; no borra IndexedDB | Igual |
+| Iniciar y terminar turno | Total, con la hora del dispositivo | Igual, y el servidor recalcula `total_horas` y `es_anomalo` al cerrar |
+| Registrar bultos | Total, contra el catálogo local | Igual, y el servidor fija la tarifa al insertar |
+| Catálogos | Lectura de la última descarga válida | Reemplazo automático |
+| Historial | Lee solo Dexie | Igual |
+| Rendimiento (7 días) | Usa solo los datos del equipo | Combina Dexie con datos del servidor |
+| Panel de administración y exportación | No disponible | Consultas con TanStack Query y funciones SQL |
 
-**Estados de la Pantalla Operativa:**
+El comportamiento cuando el token de acceso venció mientras no había red lo define `supabase-js` y no se describe aquí.
 
-* **default:** Turno abierto activo; formulario listo con última prenda/lote preseleccionados para acelerar lotes repetitivos.
-* **loading:** Hidratación inicial de IndexedDB (`AppSkeleton`).
-* **empty:** Turno iniciado pero `0` bultos registrados en la fecha `hoy_taller()`.
-* **offline:** Banner discreto de estado sin red; cero bloqueo de controles de captura.
-* **error:** Catálogo vacío en primer uso sin internet (requiere 1 conexión inicial) o error `LK00x` en sincronización.
-* **success:** Confirmación táctil/visual inmediata en `HistorialTicket` tras cada inserción local.
+### Historial local, Rendimiento y panel de administración
 
-## 4. Especificación UI (UI + Design System)
+* **Historial** (pantalla «Historial», rotulada «Solo en este equipo»): lee únicamente Dexie. No incluye bultos registrados desde otro equipo.
+* **Rendimiento:** une los datos de Dexie y del servidor de los últimos 7 días por `local_id`; si un bulto existe en ambos lados, prevalece el dato del equipo, que conserva la tarifa estimada. Los bultos registrados desde otro equipo solo aparecen aquí si hay conexión.
+* **Panel de administración:** lee solo del servidor, con importes confirmados.
 
-* **Tokens semánticos:**
-* Superficie de captura: `bg-card border-border text-foreground`
-* Acción primaria de registro: `bg-primary text-primary-foreground hover:bg-primary/90`
-* Selector de tallas (`TallaSelector.tsx`): botones segmentados con estado activo `bg-primary text-primary-foreground` e inactivo `bg-muted text-muted-foreground`.
+Las definiciones de importe estimado y confirmado están en [domain-textile.md](./domain-textile.md).
 
+### Estados de la pantalla de registro
 
-* **Componentes:** `TurnoManager.tsx`, `TurnoCard.tsx`, `RegistroBultoForm.tsx`, `TallaSelector.tsx`, `ColorDot.tsx`, `HistorialTicket.tsx`.
-* **Variante responsive:** Mobile-first (`360px` a `768px`) en columna única; controles de entrada en la mitad inferior de la pantalla para alcance con el pulgar.
+* **Cargando:** se lee el turno desde Dexie y, si no hay uno abierto, se consulta el servidor.
+* **Sin turno:** el formulario aparece deshabilitado, con el aviso «Primero inicia tu turno» y la acción «Iniciar turno».
+* **Con turno:** el formulario está activo y la cabecera muestra «Con conexión» o «Sin conexión»; la captura no se bloquea.
+* **Catálogo vacío:** ocurre en el primer uso sin conexión.
+* **Ticket guardado:** aparece de inmediato en la lista «Por enviar» con el estado «En este equipo».
+* **Ticket rechazado:** aparece como «No se pudo enviar» con la opción «Reintentar».
 
-## 5. Checklist Accesibilidad (A11y)
+## 4. Interfaz
 
-* **Touch Targets:** Todos los botones de talla (`Única`, `XS`, `S`, `M`, `L`, `XL`, `XXL`), color y envío tienen altura mínima de `44px` (`min-h-11`) y separación mínima de `8px` (`gap-2`) para uso con dedos enguantados o transpirados.
-* **Contraste:** Etiquetas y valores numéricos (`tabular-nums`) cumplen contraste `>= 4.5:1`.
-* **Teclado y Focus:** Orden de tabulación secuencial lógico con anillo visible `focus-visible:ring-2 focus-visible:ring-ring`.
+* **Componentes del operario:** `TurnoManager`, `TurnoCard`, `RegistroBultoForm`, `TallaSelector`, `SelectorColor`, `HistorialTicket` y `SyncBadge`.
+* **Adaptación a pantalla:** móvil con navegación inferior, tableta con riel lateral y escritorio con barra lateral.
 
-## 6. Trade-off documentado (Product)
+## 5. Accesibilidad
 
-* **Qué se sacrificó:** La edición o eliminación de bultos ya guardados por parte del operario.
-* **Por qué:** Permitir editar o borrar bultos históricos abre brechas de fraude o borrado accidental en planta (reforzado en PostgreSQL con el trigger `LK004` y ausencia de política `DELETE` para trabajadores). Si el operario comete un error al digitar un bulto, lo reporta al administrador para su auditoría.
+* **Áreas táctiles:** el selector de tallas y las acciones principales usan una altura de 48 px (`h-12`).
+* **Teclado:** `SelectorColor` es un `radiogroup` con navegación por flechas.
+* **Estados de envío:** cada ticket muestra icono y texto, no solo color.
+* **Medición:** no hay mediciones de contraste ni de foco registradas.
+
+## 6. Trade-off
+
+* **Qué se sacrificó:** que el operario edite o elimine bultos ya guardados.
+* **Por qué:** editar o borrar bultos históricos abre la puerta al fraude y al borrado accidental. En PostgreSQL no existe política `DELETE` para trabajadores y el disparador rechaza con `LK004` los cambios de datos de un bulto.
+* **Consecuencia:** si el operario se equivoca al digitar un bulto, debe avisar al administrador. No hay un procedimiento definido para corregirlo (ver [ROADMAP.md](../ROADMAP.md)).
+* **Equipos compartidos y datos del sitio:** cerrar sesión no borra los datos locales, y borrar los datos del sitio o desinstalar la PWA con tickets `pending` o `error` los pierde. Ver [security.md](./security.md) y [runbook.md](./runbook.md).

@@ -1,0 +1,92 @@
+name: Bug en planta
+description: Algo no funciona como se espera al registrar producción, abrir turnos, sincronizar o administrar.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar. **No pegues claves, tokens ni datos personales de trabajadores.**
+        Si es una vulnerabilidad de seguridad, no uses este formulario: sigue [SECURITY.md](https://github.com/Lamk-S/sewing-system/blob/main/SECURITY.md).
+  - type: dropdown
+    id: rol
+    attributes:
+      label: ¿Con qué rol ocurrió?
+      options:
+        - Operario (trabajador)
+        - Administrador
+        - No sé
+    validations:
+      required: true
+  - type: dropdown
+    id: conexion
+    attributes:
+      label: ¿Había conexión a internet?
+      options:
+        - Sin conexión
+        - Con conexión
+        - Intermitente
+        - No sé
+    validations:
+      required: true
+  - type: dropdown
+    id: turno
+    attributes:
+      label: ¿Había un turno abierto?
+      options:
+        - "Sí"
+        - "No"
+        - No sé o no aplica
+    validations:
+      required: true
+  - type: input
+    id: por_enviar
+    attributes:
+      label: ¿Cuántos tickets aparecían en «Por enviar»?
+      description: Se ve en Historial, filtro «Por enviar». Escribe «no aplica» si eres administrador.
+      placeholder: "0, 3, no aplica"
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: "1. Iniciar turno\n2. Guardar un bulto\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Qué esperabas que pasara
+    validations:
+      required: true
+  - type: textarea
+    id: real
+    attributes:
+      label: Qué pasó en realidad
+      description: Incluye el mensaje en pantalla y el estado del ticket («En este equipo», «Enviando», «En el servidor» o «No se pudo enviar»). La aplicación no muestra el código de error; si puedes abrir las herramientas del navegador, copia la respuesta de la pestaña Red.
+    validations:
+      required: true
+  - type: checkboxes
+    id: dinero
+    attributes:
+      label: Impacto
+      options:
+        - label: Afecta importes, tarifas o pagos
+        - label: Se perdió o se duplicó un bulto o un turno
+        - label: Solo es un problema visual
+  - type: input
+    id: dispositivo
+    attributes:
+      label: Dispositivo y navegador
+      placeholder: "Android 12, Chrome 130 · PWA instalada: sí/no"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión o fecha de la aplicación
+      description: Si no la conoces, indica la fecha aproximada en que se instaló o actualizó.
+  - type: textarea
+    id: evidencia
+    attributes:
+      label: Evidencia
+      description: Capturas de pantalla o consola del navegador, sin datos personales.
