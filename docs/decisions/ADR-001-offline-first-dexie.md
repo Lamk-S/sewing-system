@@ -1,21 +1,30 @@
-# ADR-001: Dexie.js e IndexedDB para Persistencia Offline
+# ADR-001: Dexie.js e IndexedDB para la persistencia offline
 
 ## Estado
-Accepted
+
+Aceptada. Implementada.
 
 ## Contexto
-El cálculo a destajo en talleres requiere el registro continuo de operaciones. La pérdida de conectividad WiFi en las zonas de producción generaba interrupciones, impidiendo guardar los registros y afectando el cálculo de pago de los trabajadores. Se requería una solución que permitiera almacenamiento local robusto.
+
+El pago a destajo exige registrar la producción de forma continua. En las zonas de producción la conexión Wi-Fi se interrumpe, y un sistema que solo funciona en la nube impide guardar registros en esos momentos. Se necesitaba un almacenamiento local que permitiera guardar y consultar los registros del operario sin conexión.
 
 ## Decisión
-Se decidió implementar IndexedDB envuelto por **Dexie.js** como la capa de persistencia local prioritaria (fuente de verdad inmediata) para el rol de Trabajador, reservando Supabase como repositorio de sincronización secundaria.
+
+Usar IndexedDB mediante **Dexie.js** como capa de persistencia local para el rol de trabajador. Los bultos y turnos se guardan primero en el equipo, y el operario los consulta desde ahí en el historial local. Supabase (PostgreSQL) es el repositorio oficial: allí se fija la tarifa y de allí salen los importes de liquidación del panel de administración.
 
 ## Alternativas consideradas
-1. **Redux Persist / Zustand (localStorage):** Descartado. `localStorage` es síncrono (bloquea el hilo principal), tiene límite de ~5MB y requiere iterar arrays completos en memoria para buscar un registro de una fecha específica.
-2. **Service Worker Background Sync nativo:** Descartado como única fuente. Es volátil y difícil de consultar para mostrar el historial local al usuario antes de que se recupere la conexión.
+
+1. **`localStorage` (por ejemplo, con Redux Persist o Zustand):** descartada. Es síncrono, tiene un límite de unos 5 MB y obliga a recorrer en memoria todo el conjunto de registros para consultar por fecha.
+2. **Background Sync del Service Worker como único mecanismo:** descartada como única fuente. No permite consultar con comodidad los registros locales para mostrar el historial antes de recuperar la conexión.
 
 ## Consecuencias
-* **Positivo:** Permite búsquedas asíncronas de alto rendimiento (ej. `.where('fecha').equals(hoy)`). El usuario puede registrar 500 operaciones offline sin degradación de UI.
-* **Negativo:** Añade complejidad al código (necesidad de mantener esquemas locales, flujos de subida/bajada y gestión manual de estados `pending`/`synced`).
 
-## Justificación
-Dexie.js ofrece transacciones atómicas y queries estructuradas. Es la única forma segura en la web actual de emular el comportamiento de una base de datos relacional local sin comprometer el rendimiento en dispositivos de gama baja.
+* **Positivo:** el operario guarda bultos y turnos sin conexión y los consulta por índices (por ejemplo, por `fecha_trabajo` o por `sync_status`), con transacciones sobre IndexedDB.
+* **Negativo:** hay que mantener un esquema local y una lógica de envío y de reintento, y gestionar los estados de sincronización (`pending`, `synced`, `error`; `sending` está declarado pero no se persiste).
+* **Negativo:** los datos locales no están cifrados. Ver [Seguridad](../security.md).
+
+## Estado de implementación
+
+* El esquema local es `SewingDB`, versión 1, con índices simples. No hay índices compuestos.
+* El envío corre dentro de la aplicación (un hook de React), no en un Service Worker: solo envía con la aplicación abierta, la sesión iniciada y conexión. El detalle está en [Sincronización](../sync.md).
+* No se han medido tiempos de escritura ni un volumen máximo de registros locales.
