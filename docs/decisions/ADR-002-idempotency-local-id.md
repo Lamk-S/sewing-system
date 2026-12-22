@@ -1,17 +1,28 @@
-# ADR-002: Idempotencia basada en UUIDs Locales (`local_id`)
+# ADR-002: Idempotencia con identificadores locales (`local_id`)
 
 ## Estado
-Accepted
+
+Aceptada. Implementada parcialmente: el servidor evita duplicados con `local_id` único, pero el cliente trata algunos conflictos de forma incompleta (ver «Estado de implementación»).
 
 ## Contexto
-Al implementar sincronización asíncrona, surge el problema del "General Bizantino". Si el cliente envía datos al servidor, pero la conexión se corta antes de recibir la confirmación (HTTP 200), el cliente asume que falló. Al reconectarse, reenviará la data, generando duplicados en la base de datos y pagando doble a los operarios.
+
+En la sincronización asíncrona el cliente puede enviar un registro y perder la conexión antes de recibir la confirmación. Al no saber si el servidor lo recibió, lo reenvía. Sin una clave estable, el reenvío duplica el registro y se paga dos veces al operario.
 
 ## Decisión
-Descartar el uso de IDs incrementales de base de datos (generados por Postgres) para las transacciones originadas offline. En su lugar, el cliente genera un `local_id` (UUIDv4) en el momento de crear el registro, utilizándolo para ejecutar un `upsert` basado en conflictos (`onConflict: 'local_id'`).
+
+No depender de identificadores incrementales generados por PostgreSQL para lo que nace sin conexión. El cliente genera un `local_id` (UUID v4) al crear cada bulto y cada turno, y la base de datos lo declara `UNIQUE`. Un reenvío con el mismo `local_id` no puede crear un segundo registro.
 
 ## Consecuencias
-* **Positivo:** Se garantiza la idempotencia absoluta. No importa si el cliente reintenta 10 veces la misma petición por fallos de red; el servidor nunca creará duplicados.
-* **Negativo:** Los registros de Supabase requieren una columna extra única (`local_id` de tipo `uuid`).
 
-## Justificación
-La seguridad financiera (no duplicar pagos) tiene prioridad absoluta sobre el pequeño costo de almacenamiento de un campo UUID adicional en PostgreSQL.
+* **Positivo:** reenviar un mismo bulto no lo duplica en el servidor, aunque el cliente reintente varias veces.
+* **Negativo:** `registros_produccion` y `turnos` necesitan una columna adicional única (`local_id`, tipo `uuid`).
+* **Negativo:** el cliente debe interpretar la respuesta del servidor ante un reenvío (error `23505`), y esa interpretación es donde hoy hay limitaciones.
+
+## Estado de implementación
+
+* **Bultos:** el cliente usa `insert` sin pedir la fila de vuelta. Si el servidor responde `23505`, lo da por enviado sin comprobar la fila.
+* **Turnos:** el cliente consulta por `local_id`, inserta y actualiza al cerrar. Ante `23505` también lo da por enviado; el caso de un turno cerrado localmente puede quedar marcado como enviado sin existir en el servidor.
+* **`upsert`:** la redacción original de este ADR proponía `upsert` con `onConflict: 'local_id'`. No es lo que se ejecuta hoy, y la política `UPDATE` y el disparador de precio no se han probado como base de un `upsert`.
+* La garantía es «el servidor no duplica por `local_id`», no «el cliente siempre queda reconciliado».
+
+El seguimiento de estas diferencias está en [Sincronización](../sync.md) (D-01, D-02 y D-03). Si el mecanismo final cambia, un ADR nuevo sustituirá a este.
