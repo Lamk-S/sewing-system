@@ -1,37 +1,54 @@
-# Roadmap del Proyecto (LamkSew)
+# Roadmap de LamkSew
 
-Este documento refleja el estado actual del proyecto, los hitos completados y las siguientes líneas de evolución.
+Estado del proyecto y siguientes pasos. Los cambios se registran en [CHANGELOG.md](./CHANGELOG.md) bajo `Unreleased`.
 
-## Completado (Done)
+## Completado
 
-**Ingeniería, Arquitectura & Calidad**
-- [x] Configuración base con React 19, TypeScript 5.9 (`strict`) y Vite.
-- [x] Arquitectura de persistencia local reactiva con Dexie.js / IndexedDB.
-- [x] Pipeline CI/CD en GitHub Actions con validación de tipos, linting, pruebas unitarias y build.
-- [x] Suite de pruebas unitarias y de integración (Vitest + React Testing Library + `fake-indexeddb`).
-- [x] Suite de pruebas End-to-End (Playwright) con simulación `context.setOffline(true)` para resiliencia de red.
-- [x] Controles de seguridad automatizados (Dependabot, Secret Scanning, CodeQL).
-- [x] Code Splitting bajo demanda (`import()`) para librerías de exportación (`exceljs`, `jspdf`, `file-saver`) optimizando el bundle inicial en planta.
-- [x] Hardening de producción: inmutabilidad financiera (`precio_aplicado`), validación temporal en servidor contra manipulación de reloj e idempotencia estricta (`local_id`).
-- [x] Documentación técnica y ADRs en `docs/`.
+**Ingeniería y calidad**
 
-**Producto (Features)**
-- [x] Autenticación y control de acceso basado en roles (Supabase Auth + RLS).
-- [x] Flujo táctil rápido de registro de producción a destajo 100% offline.
-- [x] Motor de sincronización bidireccional (Sync Down de catálogos y Sync Up idempotente de turnos/producción).
-- [x] Control de jornadas laborales con cronómetro en tiempo real y alerta de turnos prolongados.
-- [x] Panel de administración con filtros combinables, Centro de Alertas Operativas y catálogos filtrables por prenda y estado.
-- [x] Exportación contable a Excel multi-hoja (`Resumen Liquidación` y `Detalle Producción`) y reportes en PDF.
+- [x] React 19, TypeScript 5.9 (`strict`) y Vite.
+- [x] Persistencia local con Dexie / IndexedDB.
+- [x] Workflow de CI con lint, pruebas y build. No incluye despliegue.
+- [x] Pruebas unitarias y de integración con Vitest y React Testing Library.
+- [x] Prueba End-to-End de registro sin conexión y envío al reconectar (Playwright, ejecución local).
+- [x] Configuración de Dependabot y CodeQL.
+- [x] Reglas de servidor: tarifa fijada al insertar, validación de turnos y `local_id` único.
 
-## En Progreso (In Progress)
+**Producto**
 
-- [ ] **Live Demo Automatizada:** Despliegue de entorno efímero aislado con limpieza diaria programada vía `pg_cron` (ver `docs/demo-planning.md`).
+- [x] Autenticación y acceso por rol (Supabase Auth y RLS).
+- [x] Registro de producción a destajo sin conexión.
+- [x] Turnos con tiempo transcurrido y aviso al superar las 12 h.
+- [x] Panel de administración con filtros, turnos abiertos y anómalos, y catálogos.
+- [x] Exportación a Excel y PDF.
 
-## Planificado (Planned)
+La descarga de catálogos y el envío de turnos y bultos funcionan en el caso básico; los casos pendientes están en P1.
 
-**Prioridad Alta (P1)**
-- [ ] Capa de servicios de dominio desacoplada para consultas administrativas, facilitando pruebas unitarias aisladas sin acoplar queries de Supabase en vistas.
+## Prioridad alta (P1): integridad
 
-**Prioridad Media (P2)**
-- [ ] Notificaciones Push en PWA para avisar al operario cuando su liquidación semanal ha sido consolidada.
-- [ ] Bandeja de resolución de conflictos de sincronización para que el administrador revise registros rechazados por reglas de validación.
+Se abordan en este orden:
+
+1. **Versionar y verificar los scripts SQL 00 a 05**, sin datos personales, y contrastarlos con la base en uso.
+2. **Copias de seguridad y restauración** de la base de datos, con un procedimiento probado. Hoy no existe.
+3. **Comprobación de tipos:** corregir `pnpm typecheck`, que no revisa archivos, para que CI la ejecute de forma efectiva.
+4. **Corrección de la sincronización:** reconciliación de la tarifa (D-01), conflictos de turnos (D-03) y cola filtrada por sesión (D-06). Detalle en [docs/sync.md](./docs/sync.md).
+5. **Cálculo de dinero en céntimos enteros** con un único ayudante, sin `decimal.js`.
+6. **Capa de servicios:** retirar los accesos directos a Supabase y Dexie desde componentes visuales.
+
+## Prioridad media (P2)
+
+- Endurecer las validaciones del servidor sobre fechas y revisión de turnos.
+- Procedimiento para corregir turnos anómalos.
+- Resto de la deuda de sincronización ([docs/sync.md](./docs/sync.md)).
+- Bandeja para que el administrador revise los registros rechazados.
+- Definir las reglas de cierre semanal y liquidación.
+- Notificaciones push al consolidar una liquidación semanal. Depende del punto anterior.
+- Procedimiento de despliegue y de rotación de claves.
+- Cargar las librerías de exportación solo cuando se usan: hoy su paquete se descarga al iniciar la aplicación.
+
+## Más adelante
+
+- [Demostración pública con reinicio automático](./docs/drafts/demo-planning.md). No está implementada.
+- Ejecutar Playwright en CI.
+- Validación en tiempo de ejecución de respuestas de Supabase y datos locales. Diferida: por ahora no se añade una librería.
+- Retirar código y dependencias sin uso.
