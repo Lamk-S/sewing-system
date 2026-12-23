@@ -64,7 +64,6 @@ En LamkSew el operario inicia su turno y registra bultos (operación, color, tal
 | En equipos compartidos, los pendientes de un operario se intentan enviar con la sesión de quien esté conectado | No cambiar de usuario mientras haya tickets o turnos sin enviar |
 | Un conflicto de turnos puede mostrarse como enviado sin estar en el servidor | El administrador debe revisar los turnos al cierre del día |
 | Un ticket rechazado no se puede descartar y sigue sumando en los totales del equipo | Ver el procedimiento en el [Runbook](./docs/runbook.md) |
-| Los scripts SQL 00 a 05 todavía no están versionados: el backend no se puede reproducir por completo desde este repositorio | Solicitarlos al mantenedor |
 
 El detalle técnico está en [Sincronización](./docs/sync.md) y el orden de trabajo en el [Roadmap](./ROADMAP.md).
 
@@ -149,7 +148,7 @@ VITE_SUPABASE_URL="tu_url"
 VITE_SUPABASE_ANON_KEY="tu_anon_key"
 ```
 
-4. Preparar la base de datos según el orden de scripts del [Runbook](./docs/runbook.md#4-preparar-una-base-de-supabase-desarrollo-o-demo). Los scripts SQL 00 a 05 todavía no están en el repositorio; se solicitan al mantenedor.
+4. Preparar la base de datos según el orden de scripts del [Runbook](./docs/runbook.md#4-preparar-una-base-de-supabase-desarrollo-o-demo). Los scripts SQL 00 a 05 están versionados en [supabase/sql](./supabase/sql).
 
 5. Levantar el proyecto:
 
