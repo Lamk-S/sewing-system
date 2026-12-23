@@ -5,9 +5,9 @@ Guía para operar y diagnosticar LamkSew. No contiene claves ni correos.
 ## 1. Reglas que no se rompen
 
 * Nunca usar ni distribuir la clave `service_role`. El cliente solo usa `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` ([security.md](./security.md)).
-* `00_borrado_total` y `04_data` **destruyen datos**. No se ejecutan en un proyecto que tenga o vaya a tener pagos reales, y solo después de confirmar el proyecto (§4.1).
-* No cerrar sesión ni entregar el equipo a otro operario con tickets en «Por enviar» (incluye los «No se pudo enviar») sin resolverlos antes (§7).
-* No borrar los datos del sitio, no limpiar los datos de navegación del dominio de la aplicación y no desinstalar la PWA mientras haya tickets pendientes o rechazados: IndexedDB puede perderse junto con ellos, según el navegador (§7).
+* `00_borrado_total` y `04_data` **destruyen datos**. No se ejecutan en un proyecto que tenga o vaya a tener pagos reales, y solo después de confirmar el proyecto (sección 4.1).
+* No cerrar sesión ni entregar el equipo a otro operario con tickets en «Por enviar» (incluye los «No se pudo enviar») sin resolverlos antes (sección 7).
+* No borrar los datos del sitio, no limpiar los datos de navegación del dominio de la aplicación y no desinstalar la PWA mientras haya tickets pendientes o rechazados: IndexedDB puede perderse junto con ellos, según el navegador (sección 7).
 
 ## 2. Verificación local
 
@@ -29,22 +29,22 @@ pnpm build
 
 ## 4. Preparar una base de Supabase (desarrollo o demo)
 
-> Los scripts SQL 00 a 05 todavía no están versionados en el repositorio; se solicitan al mantenedor. El esquema que producen está descrito en [database-dictionary.md](./database-dictionary.md).
+> Los scripts SQL 00 a 05 están versionados en [supabase/sql](../supabase/sql). El esquema que producen está descrito en [database-dictionary.md](./database-dictionary.md).
 
 Orden de ejecución:
 
 | Orden | Script | Efecto | Precauciones |
 | --- | --- | --- | --- |
-| 1 | `00_borrado_total` | Borra y recrea el esquema `public` y reasigna privilegios | **Destruye todos los datos de negocio.** Los usuarios de `auth` se conservan |
+| 1 | `00_borrado_total` | Borra y recrea el esquema `public` y reasigna privilegios | **Destruye todos los datos de negocio**, incluida la tabla `perfiles`. Los usuarios de `auth` se conservan |
 | 2 | `01_sql_maestro` | Tipos, tablas, índices, funciones, disparadores, RLS y vistas | |
-| 3 | `02_trigger_profile` | Crea perfiles para los usuarios de `auth` que no tengan uno | Requiere que las cuentas existan antes en Supabase Auth |
-| 4 | `03_update_profile` | Asigna rol y nombre a cuentas concretas por `email` | Contiene correos y nombres reales; `perfiles.email` no es único |
-| 5 | `04_data` | Vacía con `TRUNCATE ... CASCADE` registros, turnos, operaciones, prendas y colores; asigna rol y nombres por `email`; carga el catálogo de ejemplo (12 colores, 7 prendas, 31 operaciones), turnos y producción | **Destruye todos los datos de negocio.** Si no existen las dos cuentas de trabajadores que busca por correo, omite en silencio los turnos y la producción |
-| 6 | `05_admin` | Funciones `admin_resumen_operarios` y `admin_registros`; regla de turno `< 0.1 h` | Usa `CREATE OR REPLACE`; puede repetirse |
+| 3 | `02_trigger_profile` | Crea perfiles para los usuarios de `auth` que no tengan uno y redefine `handle_new_user()` | Requiere que las cuentas existan antes en Supabase Auth |
+| 4 | `03_update_profile` | **Plantilla.** Asigna rol y nombre a cuentas concretas por `id` (UUID) | Reemplazar los marcadores `<...>`; requiere que las cuentas existan antes en Supabase Auth |
+| 5 | `04_data` | **Plantilla.** Vacía con `TRUNCATE ... CASCADE` registros, turnos, operaciones, prendas y colores; carga el catálogo de ejemplo (12 colores, 7 prendas, 31 operaciones), turnos y producción | **Destruye todos los datos de negocio.** Reemplazar `<id_operario_1>` y `<id_operario_2>`; si no existen ambos `id` en `perfiles`, omite en silencio los turnos y la producción |
+| 6 | `05_admin` | Funciones `admin_resumen_operarios` y `admin_registros` (sin `EXECUTE` para `PUBLIC`/`anon`); regla de turno `< 0.1 h` y reevaluación de turnos cerrados previos | Usa `CREATE OR REPLACE`; puede repetirse |
 
 ### 4.1 Confirmar el proyecto antes de ejecutar `00_borrado_total` o `04_data`
 
-1. En el panel de Supabase, confirmar el nombre y la referencia del proyecto abierto, y que es un proyecto **desechable** de desarrollo o demo, no uno con pagos reales. Comparar con el `VITE_SUPABASE_URL` de ese entorno. Si no es desechable, no ejecutar el script salvo que exista una copia de respaldo verificada (ver §5.10).
+1. En el panel de Supabase, confirmar el nombre y la referencia del proyecto abierto, y que es un proyecto **desechable** de desarrollo o demo, no uno con pagos reales. Comparar con el `VITE_SUPABASE_URL` de ese entorno. Si no es desechable, no ejecutar el script salvo que exista una copia de respaldo verificada (ver sección 5.10).
 2. Ejecutar primero una consulta de solo lectura:
 
 ```sql
@@ -80,7 +80,7 @@ SELECT id, email, created_at FROM auth.users WHERE email = '<correo de la cuenta
 UPDATE public.perfiles SET rol = 'admin' WHERE id = '<id de la cuenta>' RETURNING id, nombres, apellidos, rol;
 ```
 
-La política «Usuario edita su perfil» impide que un usuario cambie su propio `rol` desde la API. Los scripts 03 y 04 usan `WHERE email = ...`; con correos repetidos en `perfiles` actualizarían varias filas.
+La política «Usuario edita su perfil» impide que un usuario cambie su propio `rol` desde la API. Las plantillas `03_update_profile.sql` y `04_data.sql` identifican las cuentas por `id` (UUID) y no por `email`, evitando actualizar varias filas si existieran correos repetidos.
 
 ### 5.2 Ticket de producción «No se pudo enviar»
 
@@ -88,20 +88,20 @@ El cliente marca el ticket con ese estado (`error`) cuando el servidor responde 
 
 | Código | Causa | Acción sugerida |
 | --- | --- | --- |
-| `LK001` | Cantidad nula o `<= 0` | Registrar de nuevo el bulto con una cantidad válida (§5.3) |
-| `LK002` | Operación inexistente | Esperar la actualización de catálogos (se renuevan solos con conexión) y, si cambia la operación, registrar un bulto nuevo (§5.3) |
+| `LK001` | Cantidad nula o `<= 0` | Registrar de nuevo el bulto con una cantidad válida (sección 5.3) |
+| `LK002` | Operación inexistente | Esperar la actualización de catálogos (se renuevan solos con conexión) y, si cambia la operación, registrar un bulto nuevo (sección 5.3) |
 | `LK003` | Tarifa `<= 0` | Con el `CHECK` actual de `operaciones` no debería ocurrir; si aparece, revisar la tarifa de la operación |
 | `LK004` | Intento de modificar un bulto guardado | El cliente actual no actualiza bultos; si aparece, revisar la versión del cliente |
 | `22xxx` | Dato inválido, por ejemplo un identificador que no es UUID | Revisar que la aplicación se sirva por HTTPS o desde `localhost` y registrar un issue |
-| `23503` | `color_id` u otra referencia inexistente | Revisar que el color siga en el catálogo; si cambia, registrar un bulto nuevo (§5.3) |
-| `42501` | La política RLS rechazó el envío | Suele indicar un ticket de otro trabajador enviado con otra sesión (§7). Iniciar sesión con la cuenta del operario dueño del ticket y pulsar «Reintentar». **No** registrar un bulto nuevo |
+| `23503` | `color_id` u otra referencia inexistente | Revisar que el color siga en el catálogo; si cambia, registrar un bulto nuevo (sección 5.3) |
+| `42501` | La política RLS rechazó el envío | Suele indicar un ticket de otro trabajador enviado con otra sesión (sección 7). Iniciar sesión con la cuenta del operario dueño del ticket y pulsar «Reintentar». **No** registrar un bulto nuevo |
 
 * No existe una bandeja del administrador para revisar estos rechazos; está en [ROADMAP.md](../ROADMAP.md).
 * El comportamiento del envío y sus limitaciones están en [sync.md](./sync.md).
 
 ### 5.3 Corregir un ticket rechazado registrando un bulto nuevo
 
-Aplica solo cuando la corrección cambia datos del bulto (cantidad, operación o color). Si la causa era externa (catálogo desactualizado, otra sesión), basta «Reintentar» (§5.2).
+Aplica solo cuando la corrección cambia datos del bulto (cantidad, operación o color). Si la causa era externa (catálogo desactualizado, otra sesión), basta «Reintentar» (sección 5.2).
 
 **Regla central:** por cada ticket rechazado se elige **una** vía, «Reintentar» o registrar un bulto nuevo, nunca las dos. Son tickets con `local_id` distintos: si se registra el nuevo y luego se reintenta el viejo con la causa ya resuelta, el servidor aceptaría ambos y se pagaría dos veces.
 
@@ -180,7 +180,7 @@ El servidor marca `es_anomalo` al cerrar un turno con duración `<= 0`, `< 0.1 h
 
 ### 5.6 «No se pudo conectar con el servidor» al iniciar sesión
 
-1. Confirmar que `.env` tiene ambas variables y que se recompiló después de cambiarlas (§3).
+1. Confirmar que `.env` tiene ambas variables y que se recompiló después de cambiarlas (sección 3).
 2. Confirmar en el panel de Supabase que el proyecto está activo; según el plan, los proyectos inactivos pueden pausarse.
 3. Probar con la red del dispositivo. El inicio de sesión requiere conexión ([offline-first.md](./offline-first.md)).
 4. Revisar la consola del navegador y registrar el código HTTP en un issue (plantilla «Bug en planta»).
@@ -191,7 +191,7 @@ En Chrome DevTools: Network → Offline. Con turno abierto se pueden guardar bul
 
 ### 5.8 Reiniciar los datos de demostración
 
-Ejecutar `04_data` **solo** después de completar la confirmación del §4.1: vacía las tablas de negocio. No existe una limpieza automática; el plan de una demo con reinicio programado es un borrador en [drafts/demo-planning.md](./drafts/demo-planning.md).
+Ejecutar `04_data` **solo** después de completar la confirmación de la sección 4.1 y reemplazar los marcadores `<id_operario_1>` y `<id_operario_2>`: vacía las tablas de negocio. No existe una limpieza automática; el plan de una demo con reinicio programado es un borrador en [drafts/demo-planning.md](./drafts/demo-planning.md).
 
 ### 5.9 Actualización de la PWA
 
@@ -199,7 +199,7 @@ Ejecutar `04_data` **solo** después de completar la confirmación del §4.1: va
 
 ### 5.10 Copias de seguridad y restauración
 
-**Limitación operativa conocida:** no existe un procedimiento documentado ni probado de copia de seguridad y restauración de la base. Impacto: una pérdida de datos en Supabase no tiene una ruta de recuperación definida. Alternativa temporal: ejecutar los scripts destructivos solo en proyectos desechables (§4.1). Seguimiento: prioridad alta en [ROADMAP.md](../ROADMAP.md).
+**Limitación operativa conocida:** no existe un procedimiento documentado ni probado de copia de seguridad y restauración de la base. Impacto: una pérdida de datos en Supabase no tiene una ruta de recuperación definida. Alternativa temporal: ejecutar los scripts destructivos solo en proyectos desechables (sección 4.1). Seguimiento: prioridad alta en [ROADMAP.md](../ROADMAP.md).
 
 ## 6. Qué mirar en planta
 
@@ -209,7 +209,7 @@ Ejecutar `04_data` **solo** después de completar la confirmación del §4.1: va
 | Ticket «En este equipo» | Está en el equipo; aún no llegó al servidor |
 | Ticket «Enviando» | Envío en curso en esta sesión de la aplicación |
 | Ticket «En el servidor» | El servidor lo recibió |
-| Ticket «No se pudo enviar» | Rechazado por una regla; ver §5.2 y §5.3 |
+| Ticket «No se pudo enviar» | Rechazado por una regla; ver secciones 5.2 y 5.3 |
 
 El envío corre solo mientras la aplicación está abierta con una sesión iniciada; no hay sincronización en segundo plano.
 
@@ -219,8 +219,8 @@ Comportamiento actual: al cerrar sesión no se borra IndexedDB, así que los tic
 
 Reglas operativas:
 
-* Antes de cerrar sesión o de entregar el equipo a otro operario, abrir Historial → «Por enviar» y esperar, con conexión, a que el filtro quede en cero. Si quedan tickets «No se pudo enviar», resolverlos primero con §5.2 o §5.3 y avisar al administrador.
+* Antes de cerrar sesión o de entregar el equipo a otro operario, abrir Historial → «Por enviar» y esperar, con conexión, a que el filtro quede en cero. Si quedan tickets «No se pudo enviar», resolverlos primero con las secciones 5.2 o 5.3 y avisar al administrador.
 * Si un operario inicia sesión en un equipo que tiene tickets de otro, esos tickets pueden quedar marcados «No se pudo enviar» por un problema ajeno. El dueño puede pulsar «Reintentar» al iniciar sesión con su cuenta.
 * No borrar los datos del sitio, no limpiar los datos de navegación y no desinstalar la PWA con tickets pendientes o rechazados.
 
-Más contexto: [security.md](./security.md), §5.
+Más contexto: [security.md](./security.md), sección 5.
