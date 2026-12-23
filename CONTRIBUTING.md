@@ -49,13 +49,13 @@ La captura del operario no depende de la red. Las consultas al servidor son comp
 
 ## Cambios en la base de datos
 
-Los scripts SQL 00 a 05 todavía no están versionados en el repositorio. Mientras tanto, para un cambio de esquema:
+Los scripts SQL `00` a `05` están versionados en [supabase/sql](./supabase/sql) y se ejecutan manualmente en el editor SQL de Supabase (no forman parte de `supabase/migrations/`). Para un cambio de esquema:
 
 1. Abre un issue que describa el cambio y el motivo.
-2. En el Pull Request, incluye el SQL propuesto y el orden de ejecución respecto de los scripts existentes, sin correos ni datos personales.
+2. En el Pull Request, incluye o actualiza el script correspondiente dentro de `supabase/sql/` indicando su orden de ejecución respecto de los scripts existentes (y actualiza [supabase/sql/README.md](./supabase/sql/README.md) si se añade o cambia un paso). Si el script referencia cuentas o datos de ejemplo, usa marcadores `<...>` por `id` (UUID), sin correos ni datos personales.
 3. En el mismo Pull Request, actualiza `docs/database-dictionary.md` y regenera `src/types/supabase.ts`. Ese archivo no se edita a mano.
 
-Incluir un script en un Pull Request no equivale a versionarlo: hasta que los scripts estén en el repositorio, el mantenedor conserva la versión ejecutada.
+Como estos scripts no se aplican automáticamente con la CLI de Supabase, fusionar el Pull Request no modifica la base de datos por sí solo: el mantenedor debe ejecutar el script manualmente en el entorno correspondiente y mantener el esquema alineado con el repositorio.
 
 ## Ramas y commits
 

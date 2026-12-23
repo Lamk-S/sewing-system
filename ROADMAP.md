@@ -13,6 +13,7 @@ Estado del proyecto y siguientes pasos. Los cambios se registran en [CHANGELOG.m
 - [x] Prueba End-to-End de registro sin conexión y envío al reconectar (Playwright, ejecución local).
 - [x] Configuración de Dependabot y CodeQL.
 - [x] Reglas de servidor: tarifa fijada al insertar, validación de turnos y `local_id` único.
+- [x] Scripts SQL 00 a 05 versionados en `supabase/sql/` sin datos personales (`03` y `04` como plantillas por `id` UUID; ejecución manual).
 
 **Producto**
 
@@ -28,7 +29,7 @@ La descarga de catálogos y el envío de turnos y bultos funcionan en el caso b�
 
 Se abordan en este orden:
 
-1. **Versionar y verificar los scripts SQL 00 a 05**, sin datos personales, y contrastarlos con la base en uso.
+1. **Contrastar los scripts SQL 00 a 05** (ya versionados en `supabase/sql/`) con la base en uso.
 2. **Copias de seguridad y restauración** de la base de datos, con un procedimiento probado. Hoy no existe.
 3. **Comprobación de tipos:** corregir `pnpm typecheck`, que no revisa archivos, para que CI la ejecute de forma efectiva.
 4. **Corrección de la sincronización:** reconciliación de la tarifa (D-01), conflictos de turnos (D-03) y cola filtrada por sesión (D-06). Detalle en [docs/sync.md](./docs/sync.md).
