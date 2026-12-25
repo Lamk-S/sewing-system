@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptada. Implementada en el servidor. La reconciliación en el equipo del operario no está implementada (ver «Estado de implementación»).
+Aceptada. Implementada en el servidor. La reconciliación en el equipo del operario se implementó con el mecanismo de [ADR-004](./ADR-004-server-price-reconciliation.md).
 
 ## Contexto
 
@@ -27,5 +27,5 @@ El administrador cambia las tarifas de las operaciones entre lotes o temporadas.
 ## Estado de implementación
 
 * Implementados: los puntos 1 a 3 en PostgreSQL y el importe estimado en el equipo (punto 4).
-* **No implementado:** que el equipo reemplace su `precio_aplicado` por el fijado por el servidor. El cliente envía el bulto sin pedir la fila de vuelta, y la pantalla de historial no distingue visualmente un importe confirmado de uno estimado en los tickets «En el servidor». El diseño original de este ADR preveía esa reconciliación; no se ha construido ni se ha decidido su mecanismo.
-* Seguimiento: [Sincronización](../sync.md), D-01. Hasta entonces, para conocer el importe oficial hay que consultar el panel de administración.
+* La reconciliación en el equipo (que el equipo reemplace su `precio_aplicado` por el fijado por el servidor) se implementó con un mecanismo distinto del que preveía el diseño original: `insert` con lectura de `precio_aplicado` y consulta por `local_id` ante `23505`. Ver [ADR-004](./ADR-004-server-price-reconciliation.md).
+* Los tickets «En el servidor» llevan el precio del servidor y se muestran sin «≈»; los tickets que aún no llegaron muestran el importe estimado con «≈».

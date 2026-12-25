@@ -20,9 +20,9 @@ No depender de identificadores incrementales generados por PostgreSQL para lo qu
 
 ## Estado de implementación
 
-* **Bultos:** el cliente usa `insert` sin pedir la fila de vuelta. Si el servidor responde `23505`, lo da por enviado sin comprobar la fila.
-* **Turnos:** el cliente consulta por `local_id`, inserta y actualiza al cerrar. Ante `23505` también lo da por enviado; el caso de un turno cerrado localmente puede quedar marcado como enviado sin existir en el servidor.
-* **`upsert`:** la redacción original de este ADR proponía `upsert` con `onConflict: 'local_id'`. No es lo que se ejecuta hoy, y la política `UPDATE` y el disparador de precio no se han probado como base de un `upsert`.
-* La garantía es «el servidor no duplica por `local_id`», no «el cliente siempre queda reconciliado».
+* **Bultos:** el cliente usa `insert` y pide de vuelta el `precio_aplicado`. Si el servidor responde `23505`, consulta el precio por `local_id` antes de darlo por enviado.
+* **Turnos:** el cliente consulta por `local_id`, inserta y actualiza al cerrar. Ante `23505` vuelve a consultar por `local_id`; si el servidor no tiene ese turno (choque con otro turno abierto del operario), queda `pending`. El cierre solo se da por enviado si modificó una fila.
+* **`upsert`:** la redacción original de este ADR proponía `upsert` con `onConflict: 'local_id'`. No es lo que se ejecuta; se probó en base y se descartó (ver [ADR-004](./ADR-004-server-price-reconciliation.md)).
+* La garantía es «el servidor no duplica por `local_id`» y el cliente no da por enviado lo que el servidor no tiene.
 
-El seguimiento de estas diferencias está en [Sincronización](../sync.md) (D-01, D-02 y D-03). Si el mecanismo final cambia, un ADR nuevo sustituirá a este.
+El mecanismo vigente está en [ADR-004](./ADR-004-server-price-reconciliation.md) y en [Sincronización](../sync.md).
