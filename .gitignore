@@ -43,3 +43,10 @@ playwright-report/
 test-results/
 .lighthouseci/
 generate-structure.js
+
+
+# Copias de seguridad de la base (contienen datos personales; nunca al repositorio)
+backups/
+*.dump
+*.tar.age
+*.age
