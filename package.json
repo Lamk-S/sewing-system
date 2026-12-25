@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -b --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test:run && pnpm build",
